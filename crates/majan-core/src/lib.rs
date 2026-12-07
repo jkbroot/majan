@@ -25,6 +25,7 @@
 //! - [`bookmark`]    saved views of a collection (filter, sort, search, layout) and who sees them
 //! - [`layout`]      how the panel lists a collection (table, cards, kanban, calendar, extension)
 //! - [`panel_ext`]   panel extensions of plugins (interfaces, layouts, modules) and references to them
+//! - [`marketplace`] the plugin marketplace: signed index, pinned artifacts, versions
 //! - [`panel`]       the app panel: navigation, resources and dashboards, and what each viewer sees
 //! - [`graphql`]     the GraphQL schema a caller gets, and selections as read queries
 //! - [`endpoint`]    custom API endpoints defined from the panel
@@ -53,6 +54,7 @@ pub mod filter;
 pub mod flow;
 pub mod form;
 pub mod layout;
+pub mod marketplace;
 pub mod geo;
 pub mod graphql;
 pub mod i18n;

@@ -90,8 +90,46 @@ async fn locked(engine: &Engine) -> laravel::Result<sqlx::Transaction<'static, s
     Ok(tx)
 }
 
-/// Installs or upgrades a plugin (validated first). Keeps its enabled state.
+/// A marketplace install: the origin stored with the plugin and the audit
+/// row, both written in the save's transaction.
+pub struct FromMarket<'a> {
+    pub origin: &'a Value,
+    pub audit: majan_core::ports::AuditEntry,
+}
+
+/// Why an install was refused.
+#[derive(Debug)]
+pub enum Refused {
+    /// A marketplace install of a lower version than the installed one.
+    Downgrade {
+        installed: String,
+    },
+    Error(laravel::Error),
+}
+
+impl From<laravel::Error> for Refused {
+    fn from(e: laravel::Error) -> Self {
+        Refused::Error(e)
+    }
+}
+
+/// Installs or upgrades a plugin by hand (`PUT /admin/plugins/{id}`):
+/// validated first, keeps its enabled state, clears any marketplace origin.
 pub async fn save(engine: &Engine, plugin: &Plugin) -> laravel::Result<()> {
+    save_from(engine, plugin, None).await.map_err(|r| match r {
+        Refused::Error(e) => e,
+        Refused::Downgrade { installed } => laravel::abort_with(
+            422,
+            format!("version {installed} is installed; a lower version is refused"),
+        ),
+    })
+}
+
+/// The one install path. `market` is `Some` for a marketplace install: its
+/// origin is stored with the plugin, its audit row is written in the same
+/// transaction, and a lower version than the installed one is refused under
+/// the same lock. `None` stores no origin (a manual save).
+pub async fn save_from(engine: &Engine, plugin: &Plugin, market: Option<FromMarket<'_>>) -> Result<(), Refused> {
     plugin.validate().map_err(crate::http::error::core)?;
     // An upgrade must keep the operations flows and endpoints still use.
     for (_, op) in operation_references(engine, &plugin.id).await? {
@@ -99,25 +137,44 @@ pub async fn save(engine: &Engine, plugin: &Plugin) -> laravel::Result<()> {
             return Err(laravel::abort_with(
                 422,
                 format!("operation `{op}` is still used; keep it or remove its uses first"),
-            ));
+            )
+            .into());
         }
     }
     let mut tx = locked(engine).await?;
+    if market.is_some() {
+        let installed: Option<String> =
+            sqlx::query_scalar("SELECT version FROM majan_plugins WHERE id = $1 FOR UPDATE")
+                .bind(&plugin.id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?;
+        if let Some(installed) = installed
+            && majan_core::marketplace::is_downgrade(&installed, &plugin.version)
+        {
+            return Err(Refused::Downgrade { installed });
+        }
+    }
     // ...and the panel entries fields and layouts use, still fitting them.
     for u in panel_uses_in(&mut tx, &plugin.id).await? {
         panel_ext::check_use(&u, plugin.panel.as_ref())
             .map_err(|e| laravel::abort_with(422, format!("{e}; keep it or remove its uses first")))?;
     }
     sqlx::query(
-        "INSERT INTO majan_plugins (id, version, definition, created_at, updated_at) VALUES ($1, $2, $3, now(), now())
-         ON CONFLICT (id) DO UPDATE SET version = $2, definition = $3, updated_at = now()",
+        "INSERT INTO majan_plugins (id, version, definition, origin, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, now(), now())
+         ON CONFLICT (id) DO UPDATE SET version = $2, definition = $3, origin = $4, updated_at = now()",
     )
     .bind(&plugin.id)
     .bind(&plugin.version)
     .bind(sqlx::types::Json(plugin))
+    .bind(market.as_ref().map(|m| sqlx::types::Json(m.origin)))
     .execute(&mut *tx)
     .await
     .map_err(db)?;
+    if let Some(m) = market {
+        super::engine::record_with(&mut *tx, m.audit).await.map_err(db)?;
+    }
     tx.commit().await.map_err(db)?;
     Ok(())
 }

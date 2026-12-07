@@ -658,11 +658,15 @@ async fn http_request(
         other => return Err(laravel::abort_with(422, format!("unsupported method `{other}`"))),
     }
     .timeout(timeout_secs.seconds());
-    if let Some((host, addrs)) = pinned {
-        req = req.configure_transport(move |t| {
-            t.redirect(client::reqwest::redirect::Policy::none()).resolve_to_addrs(&host, &addrs)
-        });
-    }
+    // Never through a proxy from the environment: it would reach whatever
+    // address it resolves, past the check above.
+    req = req.configure_transport(move |t| {
+        let t = t.no_proxy();
+        match &pinned {
+            Some((host, addrs)) => t.redirect(client::reqwest::redirect::Policy::none()).resolve_to_addrs(host, addrs),
+            None => t,
+        }
+    });
     for (k, v) in headers {
         if let Some(v) = v.as_str() {
             req = req.header(k.as_str(), v);
@@ -684,20 +688,47 @@ async fn http_request(
 }
 
 pub(crate) fn is_private(ip: IpAddr) -> bool {
-    // IPv4-mapped (::ffff:a.b.c.d) and NAT64 (64:ff9b::/96) addresses reach IPv4 hosts.
+    use std::net::Ipv4Addr;
     if let IpAddr::V6(v6) = ip {
+        let s = v6.segments();
+        let o = v6.octets();
+        // IPv4-mapped (::ffff:a.b.c.d) and NAT64 (64:ff9b::/96) addresses reach IPv4 hosts.
         if let Some(v4) = v6.to_ipv4_mapped() {
             return is_private(IpAddr::V4(v4));
         }
-        let s = v6.segments();
         if s[0] == 0x64 && s[1] == 0xff9b && s[2..6] == [0, 0, 0, 0] {
-            let o = v6.octets();
-            return is_private(IpAddr::V4(std::net::Ipv4Addr::new(o[12], o[13], o[14], o[15])));
+            return is_private(IpAddr::V4(Ipv4Addr::new(o[12], o[13], o[14], o[15])));
+        }
+        // 6to4 (2002::/16) carries an IPv4 address in its next 32 bits.
+        if s[0] == 0x2002 {
+            return is_private(IpAddr::V4(Ipv4Addr::new(o[2], o[3], o[4], o[5])));
+        }
+        // Teredo (2001::/32), local-use NAT64 (64:ff9b:1::/48) and multicast (ff00::/8).
+        if (s[0] == 0x2001 && s[1] == 0) || (s[0] == 0x64 && s[1] == 0xff9b && s[2] == 1) || o[0] == 0xff {
+            return true;
         }
     }
     match ip {
-        IpAddr::V4(v4) => v4.is_private() || v4.is_loopback() || v4.is_link_local() || v4.is_unspecified() || v4.is_broadcast() || v4.octets()[0] == 100 && (v4.octets()[1] & 0xc0) == 64,
-        IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified() || (v6.segments()[0] & 0xfe00) == 0xfc00 || (v6.segments()[0] & 0xffc0) == 0xfe80,
+        IpAddr::V4(v4) => {
+            let o = v4.octets();
+            v4.is_private()
+                || v4.is_loopback()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                // 0.0.0.0/8 ("this network"), 100.64.0.0/10 (CGNAT), 198.18.0.0/15 (benchmarking), 240.0.0.0/4 (reserved).
+                || o[0] == 0
+                || (o[0] == 100 && (o[1] & 0xc0) == 64)
+                || (o[0] == 198 && (o[1] & 0xfe) == 18)
+                || o[0] >= 240
+        }
+        IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || (v6.segments()[0] & 0xfe00) == 0xfc00
+                || (v6.segments()[0] & 0xffc0) == 0xfe80
+        }
     }
 }
 
@@ -937,6 +968,20 @@ mod tests {
             assert!(is_private(ip.parse().unwrap()), "{ip}");
         }
         for ip in ["1.1.1.1", "2606:4700::1111", "::ffff:1.1.1.1"] {
+            assert!(!is_private(ip.parse().unwrap()), "{ip}");
+        }
+    }
+
+    #[test]
+    fn private_addresses_include_reserved_and_tunnelled_ranges() {
+        for ip in [
+            "0.1.2.3", "198.18.0.1", "198.19.255.255", "240.0.0.1", "255.255.255.254", "224.0.0.1", "100.64.0.1",
+            "2002:7f00:1::", "2002:a9fe:a9fe::1", "2002:0a00:0001::", "2001:0:4136:e378::1", "ff02::1", "ff05::2",
+            "64:ff9b:1::a00:1", "64:ff9b:1:ffff::1",
+        ] {
+            assert!(is_private(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in ["198.17.255.255", "198.20.0.1", "223.255.255.255", "2002:0101:0101::1", "2001:db8::1", "2001:4860::8888"] {
             assert!(!is_private(ip.parse().unwrap()), "{ip}");
         }
     }

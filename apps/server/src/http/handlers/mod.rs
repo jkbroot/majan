@@ -33,3 +33,4 @@ pub mod mcp;
 pub mod mcp_oauth;
 pub mod oidc;
 pub mod logs;
+pub mod marketplace;

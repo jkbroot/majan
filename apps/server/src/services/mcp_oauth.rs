@@ -17,8 +17,6 @@
 
 use std::collections::HashMap;
 
-use laravel::http::client;
-use laravel::time::ToSpan;
 use majan_core::mcp_oauth::{self as rules, Grant};
 use majan_core::permission::Principal;
 use majan_core::ports::{AuditEntry, AuditLog};
@@ -255,39 +253,18 @@ pub async fn client(engine: &Engine, client_id: &str) -> laravel::Result<Option<
     }))
 }
 
-/// GETs a Client ID Metadata Document: public addresses only, the checked
-/// addresses pinned, no redirects, a short timeout and a size cap.
+/// GETs a Client ID Metadata Document: https on public addresses only, the
+/// checked addresses pinned, no redirects, a short timeout and a size cap
+/// (`services::fetch`).
 async fn fetch_metadata(url: &str) -> laravel::Result<Value> {
-    let parsed = url::Url::parse(url).map_err(|_| laravel::Error::msg("invalid URL"))?;
-    let host = parsed
-        .host_str()
-        .ok_or_else(|| laravel::Error::msg("no host"))?
-        .to_owned();
-    let port = parsed.port_or_known_default().unwrap_or(443);
-    let addrs: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host.as_str(), port))
-        .await
-        .map_err(|e| laravel::Error::msg(format!("cannot resolve host: {e}")))?
-        .collect();
-    if addrs.is_empty() || addrs.iter().any(|a| super::flows::is_private(a.ip())) {
-        return Err(laravel::Error::msg("private addresses are not allowed"));
-    }
-    let pin_host = host.trim_start_matches('[').trim_end_matches(']').to_owned();
-    let res = client::get(url)
-        .header("accept", "application/json")
-        .timeout(5.seconds())
-        .configure_transport(move |t| {
-            t.redirect(client::reqwest::redirect::Policy::none())
-                .resolve_to_addrs(&pin_host, &addrs)
-        })
-        .await?;
-    if res.status().as_u16() != 200 {
-        return Err(laravel::Error::msg(format!("HTTP {}", res.status().as_u16())));
-    }
-    let text = res.text();
-    if text.len() > METADATA_MAX_BYTES {
-        return Err(laravel::Error::msg("document too large"));
-    }
-    serde_json::from_str(&text).map_err(|_| laravel::Error::msg("not JSON"))
+    let guard = super::fetch::Guard {
+        allow_private: false,
+        timeout: std::time::Duration::from_secs(5),
+        max_bytes: METADATA_MAX_BYTES as u64,
+        accept: "application/json",
+    };
+    let body = super::fetch::get(url, guard).await.map_err(laravel::Error::msg)?;
+    serde_json::from_slice(&body).map_err(|_| laravel::Error::msg("not JSON"))
 }
 
 // ---- authorization ------------------------------------------------------------

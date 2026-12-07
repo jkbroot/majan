@@ -9,7 +9,7 @@ use laravel::prelude::*;
 use crate::http::guards::{AdminTokens, AppTokens};
 use crate::http::handlers::{
     access, admin_auth, app_auth, assets, assistant, bookmarks, branches, collections, email_auth, endpoints, files,
-    flows, graphql, insights, items, logs, mcp, mcp_oauth, notifications, oauth, oidc, panel_extensions, panels,
+    flows, graphql, insights, items, logs, marketplace, mcp, mcp_oauth, notifications, oauth, oidc, panel_extensions, panels,
     passkeys, plugins, realtime, schema, settings, system, tenants, transfer, translations, uploads, users, ws,
 };
 
@@ -137,6 +137,16 @@ pub fn routes(route: &mut Router) {
         route.delete("/admin/plugins/{id}", plugins::destroy);
         route.post("/admin/plugins/{id}/operations/{op}/run", plugins::run);
         route.get("/admin/extensions", panel_extensions::index);
+        // Index, signature and artifact fetches take up to 10 s each.
+        route
+            .get("/admin/marketplace", marketplace::index)
+            .middleware(Timeout::after(60.seconds()));
+        route
+            .get("/admin/marketplace/{id}/{version}", marketplace::show)
+            .middleware(Timeout::after(60.seconds()));
+        route
+            .post("/admin/marketplace/{id}/{version}/install", marketplace::install)
+            .middleware(Timeout::after(60.seconds()));
         route.get("/admin/templates", plugins::templates_index);
         route.get("/admin/templates/export", plugins::templates_export);
         route

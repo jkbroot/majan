@@ -1,0 +1,34 @@
+{
+  "format": 1,
+  "name": "Majan plugins",
+  "updated_at": "2026-12-07T09:27:51Z",
+  "plugins": [
+    {
+      "id": "panel_demo",
+      "name": {
+        "ar": "عرض الإضافات",
+        "en": "Panel demo"
+      },
+      "description": {
+        "ar": "واجهة تقييم بالنجوم، وعرض زمني للعناصر، وصفحة إحصاءات.",
+        "en": "A star rating interface, a timeline layout and a stats page."
+      },
+      "author": "Majan examples",
+      "homepage": "https://example.com",
+      "license": "MIT",
+      "tags": [
+        "panel",
+        "demo"
+      ],
+      "versions": [
+        {
+          "version": "1.0.0",
+          "url": "https://plugins.example.com/panel_demo-1.0.0.json",
+          "sha256": "df0e88477d7cd0e167572795b5b0736426b2770f66563662e2d61489f47afd53",
+          "size": 23035,
+          "published_at": "2026-12-07T09:27:51Z"
+        }
+      ]
+    }
+  ]
+}

@@ -2,6 +2,7 @@
 mod backup;
 mod branches;
 mod install;
+mod plugins;
 mod retention;
 mod schema;
 mod templates;

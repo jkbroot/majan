@@ -35,9 +35,12 @@ export function setRewrite(fn: (path: string) => string) {
 
 export class ApiError extends Error {
   readonly status: number
-  constructor(status: number, message: string) {
+  /** A machine-readable reason, when the server sends one (`{message, code}`). */
+  readonly code?: string
+  constructor(status: number, message: string, code?: string) {
     super(message)
     this.status = status
+    this.code = code
   }
 }
 
@@ -89,13 +92,15 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
   }
   if (!res.ok) {
     let message = res.statusText
+    let code: string | undefined
     try {
       const data = await res.json()
       message = data.message ?? data.error ?? message
+      if (typeof data.code === 'string') code = data.code
     } catch {
       /* non-JSON error body */
     }
-    throw new ApiError(res.status, message)
+    throw new ApiError(res.status, message, code)
   }
   // 202/204 and other empty bodies carry no JSON.
   const raw = res.status === 204 ? '' : await res.text()

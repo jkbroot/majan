@@ -92,6 +92,44 @@ Full example: `examples/panel-demo` (a star rating interface, a timeline layout,
 
 ---
 
+## Marketplace index
+
+A Majan server can install plugins from a remote index (`MAJAN_MARKETPLACE_INDEX`). The index pins every plugin
+file by size and sha256 and is signed with Ed25519; the server refuses an index whose signature does not match
+`MAJAN_MARKETPLACE_KEY`. These commands build and sign one:
+
+```bash
+npx majan-plugin keygen --out ~/.majan                    # writes ~/.majan/marketplace.key (0600), prints the public key
+npx majan-plugin build --out panel_demo-1.0.0.json
+npx majan-plugin index add panel_demo-1.0.0.json --url https://plugins.example.com/panel_demo-1.0.0.json --meta meta.json
+npx majan-plugin index sign --key ~/.majan/marketplace.key   # writes index.json.sig
+npx majan-plugin index verify --pub <public key>            # checks it the way the server will
+```
+
+| Command | What it does |
+|---|---|
+| `keygen [--out dir]` | Writes `marketplace.key` (PKCS#8 PEM, mode 0600, never replaced) and prints the public key as base64 of the raw 32 bytes. The private key is never printed. |
+| `index add <plugin.json> --url U [--index index.json] [--meta meta.json]` | Takes size and sha256 from the exact file bytes and adds the version, creating the index if needed. Adding the same bytes again changes nothing; a listed version with a different sha256 is refused (publish a new version). |
+| `index sign --key K [--index index.json]` | Checks the index, moves `updated_at` forward (now, and always at least a second past the previous value), rewrites `index.json` and signs its exact bytes into `index.json.sig`. |
+| `index verify --pub B64 [--index index.json]` | Checks `index.json.sig` against the index bytes and the public key, then the limits. |
+
+- The plugin file you upload must be byte for byte the one you added; any change breaks its sha256.
+- The server refuses an index whose `updated_at` is older than the newest it accepted (`index_stale`), so an old signed
+  index cannot be replayed. `add` (when it changes the index) and `sign` always move `updated_at` forward.
+- The index URL must have no query, fragment or credentials: the signature is fetched from the same URL plus `.sig`.
+- `meta.json` may hold `name`, `description` (locale maps, over the manifest's own), `author`, `homepage`, `license`
+  and `tags`. Unknown keys are refused.
+- The index is written as 2-space JSON with a trailing newline. Sign after every change: any edit, even whitespace,
+  invalidates the signature. Plugins are sorted by id, versions newest first; "latest" is the highest version.
+- Limits checked before writing or signing: 2 MiB index, 500 plugins, 50 versions per plugin, 8 MiB per plugin
+  file, 20 locales, names 80 and descriptions 500 characters, author and license 80, at most 10 tags of `[a-z0-9-]`
+  up to 30 characters, https URLs (http only with `MAJAN_MARKETPLACE_ALLOW_PRIVATE=true`, for local tests).
+- Keep `marketplace.key` out of git (`*.key` is ignored here) and back it up: a lost key means a new public key on
+  every server.
+
+A signed sample lives in `examples/marketplace`. Library functions: `addToIndex`, `checkIndex`, `parseIndex`,
+`encodeIndex`, `compareVersions`, `latestVersion`, `generateKeys`, `signBytes`, `verifyBytes`.
+
 ## بالعربية
 
 الإضافة مجموعة عمليات بلغة JavaScript، لكل عملية مدخلات محددة الأنواع ودالة `run(input)`. تستعملها التدفقات (خطوة **إضافة**) والواجهات المخصّصة (معالج **عملية من إضافة**).
@@ -113,3 +151,7 @@ Full example: `examples/panel-demo` (a star rating interface, a timeline layout,
 ### إضافات اللوحة
 
 تحمل الإضافة أيضًا في `panel` واجهات حقول وعروضًا للمجموعات ووحدات (صفحات مستقلة)، تعمل في إطار معزول بلا `fetch` ولا XHR ولا تتكلم مع اللوحة إلا عبر `window.majan`، ولا تطلب إلا عناصر المجموعات المذكورة في `access` وبصلاحيات المشرف الداخل. `majan-plugin build` يضع نص ملفات `file` في `source`. المثال في `examples/panel-demo`، والدليل الكامل في `docs/extensions.ar.md`.
+
+### متجر الإضافات
+
+لنشر إضافاتك في فهرس يثبّت منه خادم مجان: أنشئ مفتاحًا بـ `majan-plugin keygen` (يُكتب `marketplace.key` بصلاحية 0600 ويُطبع المفتاح العام)، ثم أضف كل ملف `plugin.json` بـ `majan-plugin index add` مع رابط https الذي سيُرفع إليه، ثم وقّع بـ `majan-plugin index sign`، وتحقق بـ `majan-plugin index verify`. الفهرس يثبّت حجم كل ملف وبصمته sha256، والتوقيع على بايتات الملف كما هي، فوقّع بعد كل تعديل. مثال موقّع في `examples/marketplace`، والدليل الكامل في `docs/marketplace.ar.md`.

@@ -9,11 +9,14 @@ import { FormRow, Select } from '@/components/ui/input'
 import { Badge, EmptyState, ErrorNote, PageHeader, Skeleton } from '@/components/ui/misc'
 import { Sheet } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
+import { Tabs } from '@/components/ui/tabs'
 import { JsonField } from '@/features/flows/json-field'
 import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { api, ApiError } from '@/lib/api'
 
+import { MarketplaceTab } from './marketplace'
 import { PanelSummary } from './panel-summary'
+import { indexFailed, useMarketplace } from './use-marketplace'
 import { type InstalledPlugin, localized, type Plugin, usePlugins } from './use-plugins'
 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : e instanceof Error ? e.message : String(e))
@@ -28,6 +31,11 @@ export function PluginsPage() {
   const file = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState<InstalledPlugin | null>(null)
   const [readError, setReadError] = useState<string | null>(null)
+  const market = useMarketplace()
+  // Shown when the index is configured, also while it fails, so the reason is seen.
+  const hasMarket = market.data?.enabled === true || indexFailed(market.error)
+  const [tab, setTab] = useState<'installed' | 'market'>('installed')
+  const view = hasMarket ? tab : 'installed'
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['plugins'] })
     // Turning a plugin on or off adds or removes its panel extensions.
@@ -64,13 +72,20 @@ export function PluginsPage() {
       <PageHeader
         title={t('plugins.title')}
         description={t('plugins.subtitle')}
-        actions={
+        actions={view === 'installed' &&
           <>
             <input ref={file} type="file" accept="application/json,.json" className="hidden" onChange={(e) => void onFile(e.target.files?.[0])} />
             <Button onClick={() => file.current?.click()} disabled={install.isPending}><Upload />{t('plugins.install')}</Button>
           </>
         }
       />
+      {hasMarket && (
+        <Tabs value={view} onChange={setTab} items={[
+          { value: 'installed', label: t('market.installed_tab') },
+          { value: 'market', label: t('market.tab') },
+        ]} />
+      )}
+      {view === 'market' ? <MarketplaceTab market={market} /> : <>
       {error && <div className="mb-4"><ErrorNote>{error}</ErrorNote></div>}
       {install.isSuccess && <div role="status" className="mb-4 rounded-lg border border-success/40 bg-success/10 px-4 py-3 text-sm">{t('plugins.installed')}</div>}
       <p className="mb-4 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">{t('plugins.sandbox_note')}</p>
@@ -109,6 +124,7 @@ export function PluginsPage() {
           ))}
         </div>
       )}
+      </>}
       <TrySheet plugin={open} onClose={() => setOpen(null)} />
     </>
   )

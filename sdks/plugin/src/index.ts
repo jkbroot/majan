@@ -18,6 +18,7 @@ import { runInNewContext } from 'node:vm'
 import { buildPanel, type ManifestPanel, type PanelDefinition } from './panel.js'
 
 export * from './panel.js'
+export * from './marketplace.js'
 
 export const FORMAT = 1
 export const MAX_OPERATIONS = 50

@@ -434,19 +434,26 @@ impl Engine {
     }
 }
 
+/// Writes an audit row with `ex`: the pool, or a transaction whose work the
+/// row must commit (or roll back) with.
+pub async fn record_with<'e>(ex: impl sqlx::PgExecutor<'e>, e: AuditEntry) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO majan_activity (actor, action, collection, item, ip, payload) VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(e.actor)
+    .bind(e.action)
+    .bind(e.collection)
+    .bind(e.item)
+    .bind(e.ip)
+    .bind(e.payload.map(sqlx::types::Json))
+    .execute(ex)
+    .await?;
+    Ok(())
+}
+
 impl AuditLog for Engine {
     async fn record(&self, e: AuditEntry) -> PortResult<()> {
-        sqlx::query(
-            "INSERT INTO majan_activity (actor, action, collection, item, ip, payload) VALUES ($1, $2, $3, $4, $5, $6)",
-        )
-        .bind(e.actor)
-        .bind(e.action)
-        .bind(e.collection)
-        .bind(e.item)
-        .bind(e.ip)
-        .bind(e.payload.map(sqlx::types::Json))
-        .execute(&self.pool)
-        .await?;
+        record_with(&self.pool, e).await?;
         Ok(())
     }
 }
