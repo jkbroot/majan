@@ -133,6 +133,15 @@ fn method_of(request: &Request) -> laravel::Result<Method> {
     })
 }
 
+/// Cache key of an endpoint answer: caller, tenant, endpoint and input.
+fn cache_key(caller: &str, tenant: Option<i64>, endpoint: &str, input: &Map<String, Value>) -> String {
+    let tenant = tenant.map_or_else(|| "-".to_owned(), |t| t.to_string());
+    let digest = hex::encode(Sha256::digest(
+        format!("{caller}|{tenant}|{endpoint}|{}", Value::Object(input.clone())).as_bytes(),
+    ));
+    format!("endpoint:{endpoint}:{}", &digest[..24])
+}
+
 /// Serves `/api/v1/x/{*path}`.
 pub async fn dispatch(engine: &Engine, path: &str, request: &Request) -> laravel::Result<Response> {
     let method = method_of(request)?;
@@ -163,10 +172,10 @@ pub async fn dispatch(engine: &Engine, path: &str, request: &Request) -> laravel
     let country = crate::http::handlers::users::default_country().await?;
     let input = endpoint.validate_input(&raw, &country).map_err(error::core)?;
 
-    let cache_key = endpoint.cache_seconds.map(|_| {
-        let digest = hex::encode(Sha256::digest(format!("{}|{}|{}", caller.key, endpoint.id, Value::Object(input.clone())).as_bytes()));
-        format!("endpoint:{}:{}", endpoint.id, &digest[..24])
-    });
+    // The tenant is part of the key: a public caller has the same key in every
+    // tenant, and one tenant's answer must never be served to another.
+    let tenant = crate::services::tenancy::current_tenant().or_else(crate::services::tenancy::requested);
+    let cache_key = endpoint.cache_seconds.map(|_| cache_key(&caller.key, tenant, &endpoint.id, &input));
     if let Some(key) = &cache_key
         && let Some(hit) = laravel::cache::get::<Value>(key).await?
     {
@@ -242,5 +251,21 @@ pub async fn validate(engine: &Engine, endpoint: &Endpoint) -> laravel::Result<(
         Handler::Rust { name } if !super::extensions::exists(name) => Err(laravel::abort_with(422, format!("no Rust extension named `{name}`"))),
         Handler::Plugin { plugin, operation } => super::plugins::require_operation(engine, plugin, operation).await,
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cache_key_separates_tenants() {
+        let input = Map::from_iter([("limit".to_owned(), json!(20))]);
+        let a = cache_key("public", Some(1), "store_catalog", &input);
+        assert_eq!(a, cache_key("public", Some(1), "store_catalog", &input));
+        assert_ne!(a, cache_key("public", Some(2), "store_catalog", &input));
+        assert_ne!(a, cache_key("public", None, "store_catalog", &input));
+        assert_ne!(a, cache_key("user:1", Some(1), "store_catalog", &input));
+        assert!(a.starts_with("endpoint:store_catalog:"));
     }
 }
