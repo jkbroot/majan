@@ -71,7 +71,9 @@ async fn run(
 }
 
 /// `GET /admin/openapi.json`: the application API, generated from the live data model.
-pub async fn openapi(_: Authenticated<Admin>, engine: Inject<Engine>) -> laravel::Result<Json<Value>> {
+pub async fn openapi(Authenticated(admin): Authenticated<Admin>, engine: Inject<Engine>) -> laravel::Result<Json<Value>> {
+    // The whole model and every custom endpoint: platform only.
+    require_platform(&admin)?;
     let cat = catalog(&engine).await?;
     let p = profile::load()?;
     let mut spec = majan_core::openapi::build(&cat, &p.project_name, env!("CARGO_PKG_VERSION"));
@@ -84,8 +86,39 @@ pub async fn interfaces(_: Authenticated<Admin>) -> Json<Value> {
     Json(json!({ "data": majan_core::interfaces::catalog_json() }))
 }
 
-pub async fn index(_: Authenticated<Admin>, engine: Inject<Engine>) -> laravel::Result<Json<Value>> {
+/// Names of the collections a panel account may see the definition of:
+/// `None` (all) for platform admins, else the ones its policies let it read,
+/// so tenant accounts never learn the rest of the model.
+async fn visible_to(engine: &Engine, admin: &Admin, request: &Request) -> laravel::Result<Option<Vec<String>>> {
+    if require_platform(admin).is_ok() {
+        return Ok(None);
+    }
+    let svc = crate::services::data::DataService {
+        engine,
+        principal: crate::http::handlers::items::admin_principal(admin),
+        ip: Some(request.ip().to_string()),
+        locale: None,
+        depth: 0,
+    };
+    let (catalog, grants) = svc.grants().await?;
+    Ok(Some(
+        catalog
+            .into_keys()
+            // System collections (files) have a fixed, public shape.
+            .filter(|n| majan_core::schema::is_system_collection(n) || grants.get(n).is_some_and(|g| g.read.is_some()))
+            .collect(),
+    ))
+}
+
+pub async fn index(
+    Authenticated(admin): Authenticated<Admin>,
+    engine: Inject<Engine>,
+    request: Request,
+) -> laravel::Result<Json<Value>> {
     let mut list = engine.list().await.map_err(error::port)?;
+    if let Some(names) = visible_to(&engine, &admin, &request).await? {
+        list.retain(|c| names.iter().any(|n| n.as_str() == c.name.as_str()));
+    }
     for c in list.iter_mut() {
         c.fields.sort_by_key(|f| f.meta.sort);
     }
@@ -93,10 +126,14 @@ pub async fn index(_: Authenticated<Admin>, engine: Inject<Engine>) -> laravel::
 }
 
 pub async fn show(
-    _: Authenticated<Admin>,
+    Authenticated(admin): Authenticated<Admin>,
     engine: Inject<Engine>,
     Params(name): Params<String>,
+    request: Request,
 ) -> laravel::Result<Json<Value>> {
+    if visible_to(&engine, &admin, &request).await?.is_some_and(|names| !names.contains(&name)) {
+        laravel::abort!(404, "unknown collection");
+    }
     let mut c = engine
         .find(&name)
         .await

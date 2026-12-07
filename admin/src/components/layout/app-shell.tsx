@@ -20,7 +20,7 @@ import { type Theme, usePreferences } from '@/providers/preferences'
 
 import { CommandPalette, openPalette } from './command-palette'
 import { moduleLabelKey, ModuleNav } from './module-nav'
-import { type Module, MODULES, moduleOf } from './modules'
+import { mayOpen, type Module, MODULES, moduleOf } from './modules'
 import { useNavOpen } from './use-nav'
 
 /** Route option: the page fills the whole work area (no padding, no width cap). */
@@ -118,7 +118,8 @@ function ModuleRail({ active, branding }: { active: Module | null; branding: Bra
   const extensions = extensionsOfKind(useExtensions().data, 'module')
   const tenants = useTenants()
   const platform = useIsPlatformAdmin()
-  const modules = MODULES.filter((m) => (m.id !== 'tenants' || tenants.data?.shared) && (!m.platformOnly || platform))
+  const { admin } = useAuth()
+  const modules = MODULES.filter((m) => (m.id !== 'tenants' || tenants.data?.shared) && mayOpen(m.audience, { platform, superAdmin: !!admin?.super_admin }))
   const groups = (['work', 'build', 'platform'] as const).map((g) => modules.filter((m) => m.group === g))
 
   return (

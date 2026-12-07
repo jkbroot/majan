@@ -163,6 +163,7 @@ pub fn routes(route: &mut Router) {
         route.delete("/admin/access/policies/{key}", access::delete_policy);
         route.put("/admin/access/roles", access::save_role);
         route.delete("/admin/access/roles/{scope}/{name}", access::delete_role);
+        route.get("/admin/users/roles", users::roles);
         route.get("/admin/users/{kind}", users::index);
         route.post("/admin/users/{kind}", users::store);
         route.patch("/admin/users/{kind}/{id}", users::update);

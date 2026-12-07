@@ -49,6 +49,44 @@ async fn role_exists(engine: &Engine, scope: &str, role: &str) -> laravel::Resul
     Ok(())
 }
 
+/// Tenant admins manage the staff and app users of their own tenant. Only the
+/// platform appoints tenant admins, attaches policies directly to accounts,
+/// or changes another tenant admin, so no tenant admin can take over a peer.
+/// Decided by the account, never by the request scope: a platform admin
+/// working inside a tenant keeps the platform's rights.
+fn tenant_admin(admin: &Admin) -> bool {
+    crate::services::tenancy::shared() && admin.tenant_id.is_some()
+}
+
+/// True when a panel account of the caller's tenant is a tenant admin.
+async fn is_tenant_admin_account(engine: &Engine, id: i64) -> laravel::Result<bool> {
+    let tenant = crate::services::tenancy::current_tenant();
+    let found: Option<bool> = sqlx::query_scalar("SELECT super_admin FROM majan_admins WHERE id = $1 AND tenant_id = $2")
+        .bind(id)
+        .bind(tenant)
+        .fetch_optional(engine.pool())
+        .await
+        .map_err(db)?;
+    Ok(found.unwrap_or(false))
+}
+
+/// `GET /admin/users/roles`: the role names a super admin may give, per
+/// scope (`public` is never a role of an account). No rules or policies.
+pub async fn roles(Authenticated(admin): Authenticated<Admin>, engine: Inject<Engine>) -> laravel::Result<Json<Value>> {
+    require_super(&admin)?;
+    let mut out = serde_json::Map::new();
+    for scope in ["panel", "app"] {
+        let names: Vec<String> =
+            sqlx::query_scalar("SELECT name FROM majan_roles WHERE scope = $1 AND name <> 'public' ORDER BY name")
+                .bind(scope)
+                .fetch_all(engine.pool())
+                .await
+                .map_err(db)?;
+        out.insert(scope.to_owned(), json!(names));
+    }
+    Ok(Json(json!({ "data": out })))
+}
+
 #[laravel::query]
 pub struct ListParams {
     search: Option<String>,
@@ -126,6 +164,9 @@ pub async fn store(
     let min = min.max(password_min(&engine, table).await?);
     let raw: Value = request.json()?;
     let u: NewUser = serde_json::from_value(raw).map_err(|e| laravel::abort_with(422, e.to_string()))?;
+    if tenant_admin(&admin) && (u.super_admin || !u.policies.is_empty()) {
+        laravel::abort!(403, "only platform admins appoint tenant admins or attach policies");
+    }
     if u.name.trim().is_empty() {
         laravel::abort!(422, "name is required");
     }
@@ -219,6 +260,13 @@ pub async fn update(
     if me && (p.active == Some(false) || p.super_admin == Some(false)) {
         laravel::abort!(422, "you cannot deactivate or demote yourself");
     }
+    let guard_peer = tenant_admin(&admin) && table == "majan_admins" && !me;
+    if tenant_admin(&admin) {
+        let peer = table == "majan_admins" && !me && is_tenant_admin_account(&engine, id).await?;
+        if peer || (p.super_admin == Some(true) && !me) || p.policies.is_some() {
+            laravel::abort!(403, "tenant admins and policies are managed by the platform");
+        }
+    }
     if let Some(role) = &p.role {
         role_exists(&engine, scope, role).await?;
     }
@@ -230,9 +278,11 @@ pub async fn update(
     let super_admin = if table == "majan_admins" { p.super_admin } else { None };
     let n = sqlx::query(AssertSqlSafe(format!(
         "UPDATE {table} SET name = COALESCE($2, name), role = COALESCE($3, role), active = COALESCE($4, active),
-           password = COALESCE($5, password), updated_at = now() {sa} WHERE id = $1 AND ($7::bigint IS NULL OR tenant_id = $7)",
+           password = COALESCE($5, password), updated_at = now() {sa} WHERE id = $1 AND ($7::bigint IS NULL OR tenant_id = $7) {peer}",
         // App users have no super_admin; $6 is still typed so the numbering holds.
-        sa = if table == "majan_admins" { ", super_admin = COALESCE($6, super_admin)" } else { ", remember_token = CASE WHEN $6::boolean IS NULL THEN remember_token ELSE remember_token END" }
+        sa = if table == "majan_admins" { ", super_admin = COALESCE($6, super_admin)" } else { ", remember_token = CASE WHEN $6::boolean IS NULL THEN remember_token ELSE remember_token END" },
+        // Re-checked in the write itself, so a promotion racing the check above cannot slip through.
+        peer = if guard_peer { "AND NOT super_admin" } else { "" }
     )))
     .bind(id)
     .bind(p.name.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()))
@@ -293,6 +343,17 @@ pub async fn destroy(
         laravel::abort!(404);
     }
     let mut tx = engine.pool().begin().await.map_err(db)?;
+    if tenant_admin(&admin) && table == "majan_admins" {
+        // Locked for the transaction, so the check holds until the delete.
+        let peer: Option<bool> = sqlx::query_scalar("SELECT super_admin FROM majan_admins WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+        if peer == Some(true) {
+            laravel::abort!(403, "tenant admins are managed by the platform");
+        }
+    }
     if !crate::services::user_data::remove_account(&mut tx, table, att, id).await? {
         laravel::abort!(404);
     }

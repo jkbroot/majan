@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
+import { createBrowserRouter, Navigate, Outlet, RouterProvider } from 'react-router'
 
 import { AppShell } from '@/components/layout/app-shell'
 import { LoginPage } from '@/features/auth/login-page'
@@ -25,6 +25,8 @@ import { TemplatesPage } from '@/features/templates/templates-page'
 import { SignInAppsPage } from '@/features/oidc/sign-in-apps-page'
 import { TenantsPage } from '@/features/tenants/tenants-page'
 import { LogsPage } from '@/features/logs/logs-page'
+import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
+import { UsersPage } from '@/features/users/users-page'
 import { ConnectPage } from '@/features/mcp/connect-page'
 import { SharedPage } from '@/features/content/shared-page'
 import { useAuth } from '@/providers/auth'
@@ -47,25 +49,32 @@ const router = createBrowserRouter([
       { path: 'content/:name', element: <ItemsPage /> },
       { path: 'content/:name/:id', element: <ItemPage /> },
       { path: 'library', element: <LibraryPage /> },
-      { path: 'access', element: <AccessPage /> },
       { path: 'account', element: <AccountPage /> },
-      { path: 'flows', element: <FlowsPage /> },
-      { path: 'endpoints', element: <EndpointsPage /> },
-      { path: 'flows/:key', element: <FlowPage />, handle: { bleed: true } },
-      { path: 'api-docs', element: <ApiDocsPage /> },
-      { path: 'tenants', element: <TenantsPage /> },
-      { path: 'sign-in-apps', element: <SignInAppsPage /> },
-      { path: 'panels', element: <Suspense fallback={null}><PanelsPage /></Suspense> },
-      { path: 'panels/:key', element: <Suspense fallback={null}><PanelEditorPage /></Suspense> },
-      { path: 'plugins', element: <PluginsPage /> },
-      { path: 'templates', element: <TemplatesPage /> },
-      { path: 'settings', element: <SettingsPage /> },
-      { path: 'logs', element: <LogsPage /> },
-      { path: 'model', element: <ModelListPage /> },
-      { path: 'model/~sync', element: <SchemaSyncPage /> },
-      { path: 'model/~adopt', element: <AdoptPage /> },
-      { path: 'model/~branches', element: <BranchesPage /> },
-      { path: 'model/:name', element: <SchemaEditorPage /> },
+      { path: 'users', element: <UsersPage /> },
+      // The backend itself: platform super admins only (the server refuses the rest too).
+      {
+        element: <PlatformOnly />,
+        children: [
+          { path: 'access', element: <AccessPage /> },
+          { path: 'flows', element: <FlowsPage /> },
+          { path: 'endpoints', element: <EndpointsPage /> },
+          { path: 'flows/:key', element: <FlowPage />, handle: { bleed: true } },
+          { path: 'api-docs', element: <ApiDocsPage /> },
+          { path: 'tenants', element: <TenantsPage /> },
+          { path: 'sign-in-apps', element: <SignInAppsPage /> },
+          { path: 'panels', element: <Suspense fallback={null}><PanelsPage /></Suspense> },
+          { path: 'panels/:key', element: <Suspense fallback={null}><PanelEditorPage /></Suspense> },
+          { path: 'plugins', element: <PluginsPage /> },
+          { path: 'templates', element: <TemplatesPage /> },
+          { path: 'settings', element: <SettingsPage /> },
+          { path: 'logs', element: <LogsPage /> },
+          { path: 'model', element: <ModelListPage /> },
+          { path: 'model/~sync', element: <SchemaSyncPage /> },
+          { path: 'model/~adopt', element: <AdoptPage /> },
+          { path: 'model/~branches', element: <BranchesPage /> },
+          { path: 'model/:name', element: <SchemaEditorPage /> },
+        ],
+      },
       // Modules from plugins, each in a sandboxed frame.
       { path: 'x/:plugin/:name/*', element: <ExtensionModulePage />, handle: { bleed: true } },
       { path: '*', element: <Navigate to="/" replace /> },
@@ -77,6 +86,11 @@ export function App() {
   // A public share link opens without signing in.
   if (window.location.pathname === `${import.meta.env.BASE_URL}share`) return <SharedPage />
   return <Panel />
+}
+
+/** Sends tenant accounts back home from platform pages. */
+function PlatformOnly() {
+  return useIsPlatformAdmin() ? <Outlet /> : <Navigate to="/" replace />
 }
 
 function Panel() {

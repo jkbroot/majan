@@ -170,6 +170,8 @@ export interface ServerInfo {
   share_links?: boolean
   /** Branding of the tenant the request named (host, path or header). */
   branding?: { name: string; color: string | null; logo: string | null } | null
+  /** The address (subdomain or own domain) names the tenant. */
+  tenant_from_address?: boolean
   /** Tile URL template of the map layout (`{z}`, `{x}`, `{y}`). */
   map_tiles?: string
   /** Set when this server runs on a database branch (a preview, not production). */

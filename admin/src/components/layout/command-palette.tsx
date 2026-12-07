@@ -15,9 +15,10 @@ import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { collectionLabel, displayRow, useCollections } from '@/lib/schema'
 import type { Collection, ListResponse, Row } from '@/lib/types'
+import { useAuth } from '@/providers/auth'
 
 import { moduleLabelKey } from './module-nav'
-import { MODULES } from './modules'
+import { mayOpen, MODULES } from './modules'
 
 /** At most this many collections are searched for items, three items each. */
 const SEARCHED = 8
@@ -75,6 +76,7 @@ function Palette({ onClose }: { onClose: () => void }) {
   const query = useDebounced(text.trim(), 250)
   const { data: collections = [] } = useCollections()
   const platform = useIsPlatformAdmin()
+  const { admin } = useAuth()
   const tenants = useTenants()
   const { data: extensions } = useExtensions()
 
@@ -86,7 +88,7 @@ function Palette({ onClose }: { onClose: () => void }) {
   const visible = collections.filter((c) => !c.meta?.hidden)
   const go: Entry[] = useMemo(() => {
     const q = norm(text.trim())
-    const modules = MODULES.filter((m) => (m.id !== 'tenants' || tenants.data?.shared) && (!m.platformOnly || platform)).map<Entry>((m) => ({
+    const modules = MODULES.filter((m) => (m.id !== 'tenants' || tenants.data?.shared) && mayOpen(m.audience, { platform, superAdmin: !!admin?.super_admin })).map<Entry>((m) => ({
       key: `m:${m.id}`, label: t(moduleLabelKey(m.id)), icon: m.icon, to: m.to,
     }))
     // Modules from plugins sit with the built-in ones.

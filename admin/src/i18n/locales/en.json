@@ -18,6 +18,7 @@
     "templates": "Templates",
     "panels": "App panels",
     "logs": "Logs",
+    "users": "Users",
     "sign_in_apps": "Sign-in apps"
   },
   "auth": {
@@ -356,6 +357,9 @@
     "running": "Running…"
   },
   "access": {
+    "tenant": "Tenant",
+    "no_tenant": "Platform",
+    "managed_by_platform": "Managed by the platform",
     "title": "Access & policies",
     "subtitle": "Deny by default. Policies grant permissions and attach to roles or directly to users.",
     "super_only": "Only super admins can manage access.",

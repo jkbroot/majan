@@ -50,8 +50,9 @@ export interface AccessData {
   roles: { panel: Role[]; app: Role[] }
 }
 
-export function useAccess() {
-  return useQuery({ queryKey: ['access'], queryFn: () => api.get<{ data: AccessData }>('/admin/access').then((r) => r.data) })
+/** Policies and roles: platform admins only (`enabled` false skips the call). */
+export function useAccess(enabled = true) {
+  return useQuery({ queryKey: ['access'], queryFn: () => api.get<{ data: AccessData }>('/admin/access').then((r) => r.data), enabled })
 }
 
 export function useRefreshAccess() {
@@ -71,6 +72,8 @@ export interface UserRow {
   last_login_at?: string | null
   created_at: string
   policies: string[]
+  /** `null`: a platform account (or a single-tenant install). */
+  tenant_id?: number | null
 }
 
 export type UserKind = 'panel' | 'app'

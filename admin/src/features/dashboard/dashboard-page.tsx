@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Input, Label, Select } from '@/components/ui/input'
 import { EmptyState, PageHeader, Skeleton } from '@/components/ui/misc'
+import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { api } from '@/lib/api'
 import type { Collection } from '@/lib/types'
 
@@ -19,6 +20,8 @@ export function DashboardPage() {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const [adding, setAdding] = useState(false)
+  // The dashboard layout is shared by every tenant: platform admins design it.
+  const editable = useIsPlatformAdmin()
   const collections = useQuery({ queryKey: ['collections'], queryFn: () => api.get<{ data: Collection[] }>('/admin/collections').then((r) => r.data) })
   const dashboard = useQuery({
     queryKey: ['dashboard', KEY],
@@ -50,18 +53,18 @@ export function DashboardPage() {
       <PageHeader
         title={t('dashboard.title')}
         description={t('dashboard.subtitle')}
-        actions={list.length > 0 && <Button onClick={() => setAdding(true)}><Plus />{t('dashboard.add_widget')}</Button>}
+        actions={editable && list.length > 0 && <Button onClick={() => setAdding(true)}><Plus />{t('dashboard.add_widget')}</Button>}
       />
       {collections.isLoading || dashboard.isLoading ? (
         <div className="grid grid-cols-12 gap-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="col-span-12 h-28 sm:col-span-6 lg:col-span-3" />)}</div>
       ) : list.length === 0 ? (
-        <EmptyState icon={Database} title={t('dashboard.empty')} action={<Link to="/model"><Button>{t('model.new')}</Button></Link>} />
+        <EmptyState icon={Database} title={t('dashboard.empty')} action={editable && <Link to="/model"><Button>{t('model.new')}</Button></Link>} />
       ) : (
         <div className="grid grid-cols-12 gap-4">
           {widgets.map((w, i) => (
             <div key={i} className="group relative col-span-12 md:[grid-column:span_var(--w)/span_var(--w)]" style={{ '--w': w.w } as CSSProperties}>
               <Widget def={w} />
-              {saved.length > 0 && (
+              {editable && saved.length > 0 && (
                 <Button variant="ghost" size="icon" className="absolute end-2 top-2 opacity-0 group-hover:opacity-100" onClick={() => save.mutate(saved.filter((_, j) => j !== i))} aria-label="remove">
                   <Trash2 />
                 </Button>

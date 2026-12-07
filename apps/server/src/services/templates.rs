@@ -118,6 +118,12 @@ struct Created {
     dashboards: Vec<String>,
 }
 
+/// True when the panel's home dashboard (`main`) is missing or has no widgets.
+async fn main_dashboard_empty(engine: &Engine) -> laravel::Result<bool> {
+    let main = engine.dashboard("main").await.map_err(error::port)?;
+    Ok(main["widgets"].as_array().is_none_or(Vec::is_empty))
+}
+
 /// Applies a template: refused on any conflict or missing part, then the
 /// schema in one transaction, then plugins, roles, policies, flows,
 /// endpoints and dashboards. A failure after the schema removes what this
@@ -284,19 +290,26 @@ async fn write_rest(engine: &Engine, t: &Template, p: &Preview, created: &mut Cr
         super::endpoints::save(engine, &e.id, raw).await?;
         created.endpoints.push(e.id.clone());
     }
+    // The panel's home shows the `main` dashboard: while it has no widgets,
+    // the template's first dashboard goes there, so it is seen at once.
+    let mut home_free = !t.dashboards.contains_key("main") && main_dashboard_empty(engine).await?;
     for (key, widgets) in &t.dashboards {
-        not_taken(
-            engine,
-            "SELECT EXISTS (SELECT 1 FROM majan_dashboards WHERE key = $1)",
-            "dashboard",
-            key,
-        )
-        .await?;
+        let key = if home_free { "main" } else { key.as_str() };
+        if !home_free {
+            not_taken(
+                engine,
+                "SELECT EXISTS (SELECT 1 FROM majan_dashboards WHERE key = $1)",
+                "dashboard",
+                key,
+            )
+            .await?;
+        }
+        home_free = false;
         engine
             .save_dashboard(key, &json!({ "widgets": widgets }))
             .await
             .map_err(error::port)?;
-        created.dashboards.push(key.clone());
+        created.dashboards.push(key.to_owned());
     }
     Ok(())
 }
