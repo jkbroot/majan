@@ -17,6 +17,7 @@ import { ModelListPage } from '@/features/model/model-list-page'
 import { SchemaEditorPage } from '@/features/model/schema-editor-page'
 import { SchemaSyncPage } from '@/features/model/schema-sync-page'
 import { AdoptPage } from '@/features/model/adopt-page'
+import { BranchesPage } from '@/features/model/branches-page'
 import { PluginsPage } from '@/features/plugins/plugins-page'
 import { SettingsPage } from '@/features/settings/settings-page'
 import { TemplatesPage } from '@/features/templates/templates-page'
@@ -62,6 +63,7 @@ const router = createBrowserRouter([
       { path: 'model', element: <ModelListPage /> },
       { path: 'model/~sync', element: <SchemaSyncPage /> },
       { path: 'model/~adopt', element: <AdoptPage /> },
+      { path: 'model/~branches', element: <BranchesPage /> },
       { path: 'model/:name', element: <SchemaEditorPage /> },
       { path: '*', element: <Navigate to="/" replace /> },
     ],

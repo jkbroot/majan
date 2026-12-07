@@ -8,9 +8,9 @@ use laravel::prelude::*;
 
 use crate::http::guards::{AdminTokens, AppTokens};
 use crate::http::handlers::{
-    access, admin_auth, app_auth, assets, assistant, bookmarks, collections, email_auth, endpoints, files, flows,
-    graphql, insights, items, logs, mcp, mcp_oauth, notifications, oauth, oidc, panels, passkeys, plugins, realtime,
-    schema, settings, system, tenants, transfer, translations, uploads, users, ws,
+    access, admin_auth, app_auth, assets, assistant, bookmarks, branches, collections, email_auth, endpoints, files,
+    flows, graphql, insights, items, logs, mcp, mcp_oauth, notifications, oauth, oidc, panels, passkeys, plugins,
+    realtime, schema, settings, system, tenants, transfer, translations, uploads, users, ws,
 };
 
 /// Probes and metrics, outside the API group: no throttle, tenant resolution
@@ -198,6 +198,15 @@ pub fn routes(route: &mut Router) {
             .post("/admin/backups", settings::backup_now)
             .middleware(Throttle::per_minute(2).bucket("backup-now"))
             .middleware(Timeout::after(600.seconds()));
+        // Database branches: pg_dump and pg_restore run inside the request.
+        route.get("/admin/branches", branches::index);
+        route
+            .post("/admin/branches", branches::create)
+            .middleware(Throttle::per_minute(2).bucket("branch-create"))
+            .middleware(Timeout::after(600.seconds()));
+        route.post("/admin/branches/{name}/diff", branches::diff);
+        route.post("/admin/branches/{name}/promote", branches::promote);
+        route.delete("/admin/branches/{name}", branches::destroy);
         route.get("/admin/panels", panels::index);
         route.get("/admin/panels/{key}", panels::show);
         route.put("/admin/panels/{key}", panels::save);

@@ -49,6 +49,9 @@ fn list_of(v: &Value) -> Vec<String> {
 /// Sends a plain-text email through the configured mailer (`MAIL_MAILER`).
 /// Addresses are validated by the mailer, which also rejects header injection.
 pub async fn send_email(to: &Value, subject: &Value, body: &Value) -> laravel::Result<Value> {
+    if let Some(skipped) = super::branches::mute("email") {
+        return Ok(skipped);
+    }
     let recipients = list_of(to);
     if recipients.is_empty() {
         return Err(laravel::abort_with(422, "`to` needs at least one email address"));
@@ -96,6 +99,9 @@ pub fn sms_is_logged_only() -> bool {
 /// Unifonic: `UNIFONIC_APP_SID`, `UNIFONIC_SENDER_ID`. Taqnyat: `TAQNYAT_TOKEN`,
 /// `TAQNYAT_SENDER`. Both fall back to `SMS_FROM` for the sender name.
 pub async fn send_sms(phone: &str, text: &str) -> laravel::Result<Value> {
+    if let Some(skipped) = super::branches::mute("sms") {
+        return Ok(skipped);
+    }
     let provider = sms_provider()?;
     let (secret, sender, base, default) = match provider {
         sms::Provider::Framework => {
@@ -136,6 +142,9 @@ pub async fn send_sms(phone: &str, text: &str) -> laravel::Result<Value> {
 /// Sends an approved WhatsApp template through the WhatsApp Cloud API.
 /// `WHATSAPP_SENDER=log` logs instead (development).
 pub async fn send_whatsapp(phone: &str, template: &str, params: &Value, timeout_secs: i64) -> laravel::Result<Value> {
+    if let Some(skipped) = super::branches::mute("whatsapp") {
+        return Ok(skipped);
+    }
     if template.is_empty() || template.len() > 512 || !template.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return Err(laravel::abort_with(
             422,

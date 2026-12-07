@@ -22,6 +22,7 @@ pub async fn info(engine: Inject<Engine>) -> laravel::Result<Json<Value>> {
         "oidc_provider": crate::services::oidc::enabled(&engine).await?,
         "branding": crate::services::branding::of(&engine, crate::services::tenancy::requested()).await?,
         "map_tiles": map_tiles(),
+        "branch": crate::services::branches::current(),
     })))
 }
 

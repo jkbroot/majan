@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowRightLeft, Database, DatabaseZap, FileCode, GitFork, Languages, Plus } from 'lucide-react'
+import { ArrowRightLeft, Database, DatabaseZap, FileCode, GitBranch, GitFork, Languages, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
@@ -24,7 +24,7 @@ export function ModelListPage() {
 
   return (
     <>
-      <PageHeader title={t('model.title')} description={t('model.subtitle')} actions={<>{platform && <Button variant="outline" title={t('model.types_hint')} onClick={() => void api.download('/admin/types.ts', {}, 'majan.d.ts')}><FileCode />{t('model.types')}</Button>}{platform && <Link to="/model/~adopt"><Button variant="outline"><DatabaseZap />{t('adopt.title')}</Button></Link>}<Link to="/model/~sync"><Button variant="outline"><ArrowRightLeft />{t('sync.title')}</Button></Link><Button onClick={() => setCreating(true)}><Plus />{t('model.new')}</Button></>} />
+      <PageHeader title={t('model.title')} description={t('model.subtitle')} actions={<>{platform && <Button variant="outline" title={t('model.types_hint')} onClick={() => void api.download('/admin/types.ts', {}, 'majan.d.ts')}><FileCode />{t('model.types')}</Button>}{platform && <Link to="/model/~adopt"><Button variant="outline"><DatabaseZap />{t('adopt.title')}</Button></Link>}{platform && <Link to="/model/~branches"><Button variant="outline"><GitBranch />{t('branches.title')}</Button></Link>}<Link to="/model/~sync"><Button variant="outline"><ArrowRightLeft />{t('sync.title')}</Button></Link><Button onClick={() => setCreating(true)}><Plus />{t('model.new')}</Button></>} />
       {isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-36" />)}</div>
       ) : !data?.length ? (

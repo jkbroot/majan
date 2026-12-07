@@ -77,6 +77,12 @@ pub async fn keep() -> usize {
 
 /// `PG*` variables for the child, from `DATABASE_URL`.
 fn pg_env() -> laravel::Result<Vec<(&'static str, String)>> {
+    pg_env_for(None)
+}
+
+/// `PG*` variables for the child, from `DATABASE_URL`, with another
+/// database of the same cluster when `database` is given (branches).
+pub(crate) fn pg_env_for(database: Option<&str>) -> laravel::Result<Vec<(&'static str, String)>> {
     let raw = std::env::var("DATABASE_URL").map_err(|_| fail("DATABASE_URL is not set"))?;
     let url = url::Url::parse(&raw).map_err(|_| fail("DATABASE_URL is not a URL"))?;
     if !matches!(url.scheme(), "postgres" | "postgresql") {
@@ -87,7 +93,10 @@ fn pg_env() -> laravel::Result<Vec<(&'static str, String)>> {
         ("PGHOST", url.host_str().unwrap_or("localhost").to_owned()),
         ("PGPORT", url.port().unwrap_or(5432).to_string()),
         ("PGUSER", decode(url.username())),
-        ("PGDATABASE", decode(url.path().trim_start_matches('/'))),
+        (
+            "PGDATABASE",
+            database.map_or_else(|| decode(url.path().trim_start_matches('/')), str::to_owned),
+        ),
     ];
     if let Some(p) = url.password() {
         env.push(("PGPASSWORD", decode(p)));
@@ -125,6 +134,11 @@ async fn run(program: &str, args: &[&str]) -> laravel::Result<()> {
 
 /// Runs a PostgreSQL client tool and returns its standard output.
 async fn run_output(program: &str, args: &[&str]) -> laravel::Result<Vec<u8>> {
+    run_output_on(None, program, args).await
+}
+
+/// Like [`run_output`], against another database of the cluster when given.
+pub(crate) async fn run_output_on(database: Option<&str>, program: &str, args: &[&str]) -> laravel::Result<Vec<u8>> {
     let mut cmd = Command::new(program);
     for var in [
         "PGHOST",
@@ -138,7 +152,7 @@ async fn run_output(program: &str, args: &[&str]) -> laravel::Result<Vec<u8>> {
     ] {
         cmd.env_remove(var);
     }
-    cmd.envs(pg_env()?)
+    cmd.envs(pg_env_for(database)?)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -368,7 +382,7 @@ async fn sha256_of(path: &Path) -> laravel::Result<String> {
 /// The schemas Majan owns: the one it is installed in and the tenant
 /// schemas. Backups and restores cover these only, so the tables of an app
 /// Majan shares a database with (adopted tables) are never rolled back.
-async fn own_schemas(pool: &sqlx::PgPool) -> laravel::Result<Vec<String>> {
+pub(crate) async fn own_schemas(pool: &sqlx::PgPool) -> laravel::Result<Vec<String>> {
     let names: Vec<String> = sqlx::query_scalar(
         r"SELECT nspname::text FROM pg_namespace
           WHERE nspname = current_schema() OR nspname LIKE 'majan\_tenant\_%' ORDER BY 1",
@@ -387,7 +401,7 @@ async fn own_schemas(pool: &sqlx::PgPool) -> laravel::Result<Vec<String>> {
     Ok(names)
 }
 
-fn schema_args(schemas: &[String]) -> Vec<String> {
+pub(crate) fn schema_args(schemas: &[String]) -> Vec<String> {
     schemas.iter().map(|s| format!("--schema={s}")).collect()
 }
 
@@ -395,6 +409,12 @@ fn schema_args(schemas: &[String]) -> Vec<String> {
 /// `.sha256` beside it), copies both off-site when a disk is set, then keeps
 /// only the newest [`keep()`] backups in each place.
 pub async fn create() -> laravel::Result<(BackupFile, Offsite)> {
+    if let Some(name) = super::branches::current() {
+        return Err(laravel::abort_with(
+            403,
+            format!("this server runs branch `{name}`; back up its parent instead"),
+        ));
+    }
     let dir = dir();
     tokio::fs::create_dir_all(&dir)
         .await
@@ -533,6 +553,11 @@ async fn check_sum(path: &Path, sum_file: &Path, fetched: bool) -> Result<(), St
 /// dropped and recreated, in one transaction. Returns true for a backup made
 /// before the rename to Majan: run the migrations after it.
 pub async fn restore(path: &Path, pool: &sqlx::PgPool) -> laravel::Result<bool> {
+    if let Some(name) = super::branches::current() {
+        return Err(fail(format!(
+            "this server runs branch `{name}`; restore into the main database, then make the branch again"
+        )));
+    }
     sqlx::raw_sql(sqlx::AssertSqlSafe(APP_ROLE_SQL))
         .execute(pool)
         .await

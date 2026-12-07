@@ -170,6 +170,20 @@ export interface ServerInfo {
   branding?: { name: string; color: string | null; logo: string | null } | null
   /** Tile URL template of the map layout (`{z}`, `{x}`, `{y}`). */
   map_tiles?: string
+  /** Set when this server runs on a database branch (a preview, not production). */
+  branch?: string | null
+}
+
+/** A copy of the main database made to try model changes on. */
+export interface DatabaseBranch {
+  name: string
+  database: string
+  /** `model`: tables without rows; `copy`: tables with their rows. */
+  data: 'model' | 'copy'
+  created_at: string
+  created_by: string | number | null
+  /** False when the record is kept but its database is gone. */
+  exists: boolean
 }
 
 export type Row = Record<string, unknown> & { id: number }

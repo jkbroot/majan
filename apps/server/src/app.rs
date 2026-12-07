@@ -12,6 +12,9 @@ laravel::db::migrations!(fn migrations = "database/migrations");
 pub fn configure() -> ApplicationBuilder {
     Application::configure()
         .with_migrations(migrations())
+        // A branch database makes this process a branch (muted effects), and
+        // one that shares its parent's APP_KEY or Redis refuses to start.
+        .booted(|_| crate::services::branches::boot())
         .with_auth(|auth, _| {
             // Session guard is only required by the framework; the API uses token guards.
             auth.session::<model::Users<User>>();

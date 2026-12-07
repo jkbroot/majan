@@ -1,48 +1,23 @@
 // Moving the data model between installs: download this install's snapshot,
 // or load another one, review what it would change, and apply it.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ArrowRightLeft, Download, FileUp } from 'lucide-react'
+import { Download, FileUp } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
-import { Badge, ErrorNote, PageHeader } from '@/components/ui/misc'
+import { ErrorNote, PageHeader } from '@/components/ui/misc'
 import { Switch } from '@/components/ui/switch'
 import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { api, ApiError } from '@/lib/api'
-import { cn } from '@/lib/cn'
 
-type Action = 'create_collection' | 'update_collection' | 'delete_collection' | 'add_field' | 'update_field' | 'delete_field' | 'reorder_fields'
-
-interface Change {
-  action: Action
-  collection: string
-  field?: string
-  destructive: boolean
-  skipped: boolean
-}
-
-interface Diff {
-  hash: string
-  changes: Change[]
-  conflicts: { collection: string; field: string; reason: string }[]
-}
+import { type SchemaDiff, SchemaDiffView } from './schema-diff'
 
 interface Snapshot {
   majan: number
   hash: string
   collections: { name: string }[]
-}
-
-const TONE: Record<Action, string> = {
-  create_collection: 'text-success',
-  add_field: 'text-success',
-  update_collection: 'text-primary',
-  update_field: 'text-primary',
-  reorder_fields: 'text-muted-foreground',
-  delete_collection: 'text-danger',
-  delete_field: 'text-danger',
 }
 
 export function SchemaSyncPage() {
@@ -56,10 +31,10 @@ export function SchemaSyncPage() {
   const [readError, setReadError] = useState<string | null>(null)
 
   const diff = useMutation({
-    mutationFn: (v: { snapshot: Snapshot; allow_delete: boolean }) => api.post<{ data: Diff }>('/admin/schema/diff', v).then((r) => r.data),
+    mutationFn: (v: { snapshot: Snapshot; allow_delete: boolean }) => api.post<{ data: SchemaDiff }>('/admin/schema/diff', v).then((r) => r.data),
   })
   const apply = useMutation({
-    mutationFn: () => api.post<{ data: Diff }>('/admin/schema/apply', { snapshot, allow_delete: allowDelete, hash: diff.data?.hash }).then((r) => r.data),
+    mutationFn: () => api.post<{ data: SchemaDiff }>('/admin/schema/apply', { snapshot, allow_delete: allowDelete, hash: diff.data?.hash }).then((r) => r.data),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['collections'] })
       if (snapshot) diff.mutate({ snapshot, allow_delete: allowDelete })
@@ -89,10 +64,8 @@ export function SchemaSyncPage() {
   }
 
   const d = diff.data
-  const pending = d?.changes.filter((c) => !c.skipped) ?? []
-  const kept = d?.changes.filter((c) => c.skipped) ?? []
-  const destructive = pending.filter((c) => c.destructive)
   const failure = diff.error ?? apply.error
+  const applied = apply.isSuccess && <p className="text-sm text-success">{t('sync.applied')}</p>
 
   return (
     <>
@@ -125,51 +98,9 @@ export function SchemaSyncPage() {
           )}
           {diff.isPending && <p className="text-sm text-muted-foreground">{t('sync.comparing')}</p>}
 
-          {d && d.conflicts.length > 0 && (
-            <div className="space-y-2 rounded-lg border border-danger/40 bg-danger/5 p-3">
-              <p className="flex items-center gap-2 text-sm font-medium text-danger"><AlertTriangle className="size-4" />{t('sync.conflicts')}</p>
-              <ul className="space-y-1 text-sm">
-                {d.conflicts.map((c, i) => <li key={i}><code dir="ltr" className="font-mono text-xs">{c.collection}{c.field && `.${c.field}`}</code> — <span dir="ltr">{c.reason}</span></li>)}
-              </ul>
-            </div>
-          )}
-
-          {d && d.conflicts.length === 0 && (
-            pending.length === 0
-              ? <p className="rounded-lg border bg-muted/40 p-3 text-sm">{t('sync.up_to_date')}</p>
-              : (
-                <div className="space-y-3">
-                  <ul className="divide-y rounded-lg border text-sm">
-                    {pending.map((c, i) => (
-                      <li key={i} className="flex items-center gap-3 px-3 py-2">
-                        <span className={cn('w-40 shrink-0 text-xs font-medium', TONE[c.action])}>{t(`sync.actions.${c.action}`)}</span>
-                        <code dir="ltr" className="flex-1 font-mono text-xs">{c.collection}{c.field && `.${c.field}`}</code>
-                        {c.destructive && <Badge tone="warning">{t('sync.data_lost')}</Badge>}
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <Button
-                      variant={destructive.length ? 'danger' : 'primary'}
-                      disabled={apply.isPending}
-                      onClick={() => (!destructive.length || confirm(t('sync.confirm_delete', { count: destructive.length }))) && apply.mutate()}
-                    >
-                      <ArrowRightLeft />{apply.isPending ? t('sync.applying') : t('sync.apply', { count: pending.length })}
-                    </Button>
-                    <span className="text-xs text-muted-foreground">{t('sync.one_transaction')}</span>
-                  </div>
-                </div>
-              )
-          )}
-          {apply.isSuccess && <p className="text-sm text-success">{t('sync.applied')}</p>}
-          {kept.length > 0 && (
-            <details className="text-sm">
-              <summary className="cursor-pointer text-muted-foreground">{t('sync.kept', { count: kept.length })}</summary>
-              <ul className="mt-2 space-y-1">
-                {kept.map((c, i) => <li key={i}><code dir="ltr" className="font-mono text-xs">{c.collection}{c.field && `.${c.field}`}</code></li>)}
-              </ul>
-            </details>
-          )}
+          {d
+            ? <SchemaDiffView diff={d} applying={apply.isPending} onApply={() => apply.mutate()}>{applied}</SchemaDiffView>
+            : applied}
         </Card>
 
         <p className="text-xs text-muted-foreground">{t('sync.cli')} <code dir="ltr" className="font-mono">majan schema:snapshot file.json</code> · <code dir="ltr" className="font-mono">majan schema:apply file.json --dry-run</code></p>

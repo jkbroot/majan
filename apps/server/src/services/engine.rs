@@ -401,6 +401,11 @@ impl Engine {
         Ok(())
     }
 
+    /// An engine on another pool: a branch database (`services/branches.rs`).
+    pub(crate) fn with_pool(pool: PgPool) -> Self {
+        Engine { pool, dialect: Postgres }
+    }
+
     pub fn pool(&self) -> &PgPool {
         &self.pool
     }

@@ -349,6 +349,12 @@ pub async fn replace(engine: &Engine, old: &FileRow, file: &UploadedFile) -> lar
             return Err(laravel::Error::msg(e.to_string()));
         }
     };
+    // A branch may share the uploads volume with its parent: rows move,
+    // stored objects stay.
+    if super::branches::current().is_some() {
+        tracing::info!(key = %old.key, "branch: replaced object kept on the disk");
+        return Ok(row);
+    }
     let old_disk = storage::disk(&old.disk)?;
     if let Err(e) = old_disk.delete(&old.key).await {
         tracing::warn!(error = %e, key = %old.key, "replaced object could not be deleted");
@@ -369,6 +375,11 @@ pub async fn delete(engine: &Engine, file: &FileRow) -> laravel::Result<()> {
         .execute(engine.pool())
         .await
         .map_err(|e| laravel::Error::msg(e.to_string()))?;
+    // A branch may share the uploads volume with its parent.
+    if super::branches::current().is_some() {
+        tracing::info!(key = %file.key, "branch: deleted file's object kept on the disk");
+        return Ok(());
+    }
     let disk = storage::disk(&file.disk)?;
     if let Err(e) = disk.delete(&file.key).await {
         tracing::warn!(error = %e, key = %file.key, "stored object could not be deleted");

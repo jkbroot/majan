@@ -62,6 +62,11 @@ async fn restore(
     unchecked: bool,
     engine: Inject<Engine>,
 ) -> laravel::Result<()> {
+    if let Some(name) = crate::services::branches::current() {
+        return Err(laravel::Error::msg(format!(
+            "this server runs branch `{name}`; restore into the main database instead"
+        )));
+    }
     if !force {
         return Err(laravel::Error::msg(
             "restoring overwrites the current data; run again with --force",

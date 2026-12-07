@@ -85,6 +85,36 @@ services:
       disable: true
     restart: unless-stopped
 
+  # A preview environment on a database branch (docs/branches.ar.md). Make
+  # the branch first (`majan branch:create NAME`), then:
+  #   MAJAN_BRANCH=NAME MAJAN_BRANCH_APP_KEY=<its own key> \
+  #     docker compose --profile branch up -d branch
+  # It refuses to start with the parent's APP_KEY or Redis database.
+  branch:
+    image: majan/server:local
+    profiles: [branch]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://${DB_USER:-majan}:${DB_PASSWORD:-majan}@postgres:5432/${DB_NAME:-majan}__br_${MAJAN_BRANCH:-}
+      APP_KEY: ${MAJAN_BRANCH_APP_KEY:-}
+      # Never the parent's previous keys (the branch refuses them anyway).
+      APP_PREVIOUS_KEYS: ""
+      APP_URL: ${MAJAN_BRANCH_APP_URL:-http://localhost:${MAJAN_BRANCH_PORT:-8090}}
+      REDIS_URL: redis://redis:6379/${MAJAN_BRANCH_REDIS_DB:-1}
+      MAJAN_PROFILE: majan.toml
+      MAJAN_TRUSTED_PROXIES: ${MAJAN_TRUSTED_PROXIES:-${ASAS_TRUSTED_PROXIES:-172.16.0.0/12,192.168.0.0/16,10.0.0.0/8}}
+      # Unfinished uploads of the branch stay apart from the parent's.
+      MAJAN_UPLOAD_PARTS_DIR: /app/storage/app/_majan/uploads-branch-${MAJAN_BRANCH:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    volumes:
+      - ./majan.toml:/app/majan.toml:ro
+      # Shared with the parent: a branch never deletes stored objects.
+      - uploads:/app/storage/app
+    ports: ["127.0.0.1:${MAJAN_BRANCH_PORT:-8090}:8000"]
+    restart: "no"
+
   admin:
     build: { context: ., dockerfile: docker/admin.Dockerfile }
     image: majan/admin:local

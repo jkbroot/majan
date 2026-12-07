@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { LogOut, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, SunMoon } from 'lucide-react'
+import { GitBranch, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, SunMoon } from 'lucide-react'
 import { Fragment, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, NavLink, Outlet, useLocation, useMatches } from 'react-router'
@@ -12,6 +12,7 @@ import { auth } from '@/lib/api'
 import { type Branding, useApplyBranding, useBranding } from '@/lib/branding'
 import { cn } from '@/lib/cn'
 import { useRealtime } from '@/lib/realtime'
+import { useServerInfo } from '@/lib/server-info'
 import { useAuth } from '@/providers/auth'
 import { type Theme, usePreferences } from '@/providers/preferences'
 
@@ -30,7 +31,7 @@ export interface RouteHandle {
  * Logical order, so the rail sits on the right in Arabic and on the left in English.
  */
 /** Path parts that name a page rather than a record. */
-const NAMED: Record<string, string> = { new: 'shell.new', '~sync': 'sync.title', '~adopt': 'adopt.title' }
+const NAMED: Record<string, string> = { new: 'shell.new', '~sync': 'sync.title', '~adopt': 'adopt.title', '~branches': 'branches.title' }
 
 export function AppShell() {
   const { pathname } = useLocation()
@@ -46,46 +47,62 @@ export function AppShell() {
   useApplyBranding(branding)
 
   return (
-    <div className="flex h-dvh overflow-hidden">
-      <CommandPalette />
-      <ModuleRail active={module} branding={branding} />
-      {/* Contextual sidebar: in the layout on wide screens, over the page on narrow ones. */}
-      {hasNav && <aside
-        className={cn(
-          'hidden shrink-0 overflow-hidden border-e bg-sidebar transition-[width] duration-200 ease-out motion-reduce:transition-none lg:block',
-          nav.open ? 'w-64' : 'w-0 border-e-0',
-        )}
-        aria-hidden={!nav.open}
-      >
-        <div className="h-full w-64">
-          <ModuleNav module={module} />
-        </div>
-      </aside>}
-      {hasNav && mobileNav && (
-        <div className="fixed inset-0 z-40 lg:hidden">
-          <button type="button" aria-label="close" className="absolute inset-0 bg-black/40" onClick={() => setMobileNav(false)} />
-          <aside className="absolute inset-y-0 start-14 w-72 max-w-[80vw] border-e bg-sidebar shadow-xl">
-            <ModuleNav module={module} />
-          </aside>
-        </div>
-      )}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <HeaderBar
-          module={module}
-          navOpen={nav.open}
-          hasNav={hasNav}
-          onToggleNav={() => (window.innerWidth >= 1024 ? nav.toggle() : setMobileNav((v) => !v))}
-        />
-        <main className={cn('min-h-0 flex-1', bleed ? 'overflow-hidden' : 'overflow-y-auto')}>
-          {bleed ? (
-            <Outlet />
-          ) : (
-            <div className="mx-auto w-full max-w-7xl p-4 md:p-8">
-              <Outlet />
-            </div>
+    <div className="flex h-dvh flex-col overflow-hidden">
+      <BranchBanner />
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <CommandPalette />
+        <ModuleRail active={module} branding={branding} />
+        {/* Contextual sidebar: in the layout on wide screens, over the page on narrow ones. */}
+        {hasNav && <aside
+          className={cn(
+            'hidden shrink-0 overflow-hidden border-e bg-sidebar transition-[width] duration-200 ease-out motion-reduce:transition-none lg:block',
+            nav.open ? 'w-64' : 'w-0 border-e-0',
           )}
-        </main>
+          aria-hidden={!nav.open}
+        >
+          <div className="h-full w-64">
+            <ModuleNav module={module} />
+          </div>
+        </aside>}
+        {hasNav && mobileNav && (
+          <div className="fixed inset-0 z-40 lg:hidden">
+            <button type="button" aria-label="close" className="absolute inset-0 bg-black/40" onClick={() => setMobileNav(false)} />
+            <aside className="absolute inset-y-0 start-14 w-72 max-w-[80vw] border-e bg-sidebar shadow-xl">
+              <ModuleNav module={module} />
+            </aside>
+          </div>
+        )}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <HeaderBar
+            module={module}
+            navOpen={nav.open}
+            hasNav={hasNav}
+            onToggleNav={() => (window.innerWidth >= 1024 ? nav.toggle() : setMobileNav((v) => !v))}
+          />
+          <main className={cn('min-h-0 flex-1', bleed ? 'overflow-hidden' : 'overflow-y-auto')}>
+            {bleed ? (
+              <Outlet />
+            ) : (
+              <div className="mx-auto w-full max-w-7xl p-4 md:p-8">
+                <Outlet />
+              </div>
+            )}
+          </main>
+        </div>
       </div>
+    </div>
+  )
+}
+
+/** On a branch server: a strip above everything, so a preview is never taken for production. */
+function BranchBanner() {
+  const { t } = useTranslation()
+  const branch = useServerInfo().data?.branch
+  if (!branch) return null
+  return (
+    <div role="status" className="flex h-7 shrink-0 items-center justify-center gap-2 border-b border-warning/60 bg-warning/25 px-3 text-xs font-medium">
+      <GitBranch className="size-3.5 shrink-0" aria-hidden />
+      <span className="truncate">{t('branches.banner', { name: branch })}</span>
     </div>
   )
 }

@@ -1,5 +1,6 @@
 //! Console commands (`majan <command>`) and the schedule (`majan schedule:work`).
 mod backup;
+mod branches;
 mod install;
 mod retention;
 mod schema;
@@ -39,6 +40,10 @@ async fn versions_tick(engine: Inject<Engine>) -> laravel::Result<()> {
 }
 
 async fn backup_tick(engine: Inject<Engine>) -> laravel::Result<()> {
+    // A branch shares nothing with backups: its parent is the one to back up.
+    if crate::services::branches::current().is_some() {
+        return Ok(());
+    }
     let Some(at) = crate::services::settings::backups(&engine).await?.at else {
         return Ok(());
     };

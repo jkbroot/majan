@@ -440,6 +440,10 @@ async fn run_step(engine: &Engine, s: &mut RunState, node_id: &str, op: &Operati
             body,
             sign,
         } => {
+            // A branch never calls out: webhooks would act on real systems.
+            if let Some(skipped) = super::branches::mute("flow request") {
+                return ok(skipped);
+            }
             let body = if sign {
                 // The exact bytes sent are the ones signed.
                 let raw = if body.is_null() {

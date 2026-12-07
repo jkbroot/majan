@@ -584,7 +584,7 @@
 | 21 | ✅ روابط مشاركة عامة ومؤقتة للعنصر | S | Directus | توقيع موجود من الصور، ورابط بقراءة حقول محددة ومدة |
 | 22 | ✅ أنواع مجموعات: Singleton، وترتيب يدوي بالسحب، وأرشفة | S | Directus، وPayload (globals)، وStrapi (single types) | `meta.singleton` و`meta.sort_field` و`meta.archive_field` في `schema.rs` |
 | ◐ 23 | نسخ احتياطي خارج الخادم (إلى S3) واستعادة لنقطة زمنية (PITR) | M | Supabase، وNhost، وConvex، وPocketBase (S3) | الرفع إلى قرص من `storage` بعد `pg_dump`، وPITR عبر WAL-G اختياري. جزء منه في جلسة إعدادات النسخ ⏳ |
-| 24 | فروع وبيئات معاينة | L | Supabase، وConvex، وXano، وHasura | يُبنى على البند 2: إنشاء قاعدة من snapshot مع بيانات بذرية |
+| ✅ 24 | فروع وبيئات معاينة | L | Supabase، وConvex، وXano، وHasura | يُبنى على البند 2: إنشاء قاعدة من snapshot مع بيانات بذرية |
 | 25 | إضافات للوحة: واجهات حقول، وطرق عرض، ووحدات، وسوق | L | Directus، وStrapi، وSanity، وContentful | تحميل وحدات ES في إطار معزول، وعقد ثابت. يحتاج قراراً أمنياً صارماً (CSP) |
 | 26 | ✅ أدوات الترجمة: «يحتاج ترجمة»، وترجمة آلية، وتصدير XLIFF وCSV | S–M | Contentful، وHygraph (وكيل ترجمة)، وStrapi AI | `i18n::missing` موجود، وخطوة `ai` موجودة. ينقص العرض والتصدير |
 | ✅ 27 | طريقة عرض الخريطة واستعلامات جغرافية (PostGIS) | M | Directus، وFirestore (2026)، وParse | واجهة الموقع موجودة. فلتر `_within_radius` في المترجم |

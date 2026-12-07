@@ -4,6 +4,7 @@ pub mod app_auth;
 pub mod assets;
 pub mod assistant;
 pub mod bookmarks;
+pub mod branches;
 pub mod collections;
 pub mod email_auth;
 pub mod endpoints;

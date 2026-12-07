@@ -40,7 +40,8 @@ use super::tenancy;
 
 /// Channel data must not reach another install that shares the Redis
 /// server, so the bus and presence keys carry an id derived from `APP_KEY`.
-fn install() -> &'static str {
+/// Realtime events use it too (`realtime::channel`).
+pub(crate) fn install() -> &'static str {
     static ID: OnceLock<String> = OnceLock::new();
     ID.get_or_init(|| {
         use sha2::Digest;

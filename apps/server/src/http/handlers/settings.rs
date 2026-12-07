@@ -186,6 +186,9 @@ pub async fn backup_now(
     request: Request,
 ) -> laravel::Result<(StatusCode, Json<Value>)> {
     require_platform(&admin)?;
+    if let Some(name) = crate::services::branches::current() {
+        laravel::abort!(403, "this server runs branch `{name}`; back up its parent instead");
+    }
     let (b, offsite) = backup::create()
         .await
         .map_err(|e| laravel::abort_with(500, format!("backup failed: {e}")))?;

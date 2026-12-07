@@ -23,7 +23,14 @@ use tokio::sync::broadcast;
 
 use super::access::Access;
 
-pub const CHANNEL: &str = "majan:events";
+/// The Redis channel of data events. Pub/sub channels are shared by the
+/// whole Redis server, whatever the database number, so the name carries an
+/// id derived from `APP_KEY`: another install or a database branch on the
+/// same Redis never receives these events.
+pub fn channel() -> &'static str {
+    static NAME: OnceLock<String> = OnceLock::new();
+    NAME.get_or_init(|| format!("majan:{}:events", super::sockets::install()))
+}
 /// Keys per event; bigger batches are sent without keys.
 const MAX_KEYS: usize = 100;
 
@@ -63,7 +70,7 @@ pub enum Event {
 /// fails the write that caused it.
 pub async fn publish(event: Event) {
     let result = match redis::default_connection() {
-        Ok(conn) => conn.publish(CHANNEL, &event).await.map(|_| ()),
+        Ok(conn) => conn.publish(channel(), &event).await.map(|_| ()),
         Err(e) => Err(e),
     };
     if let Err(e) = result {
@@ -92,7 +99,7 @@ pub fn receiver() -> broadcast::Receiver<Event> {
         drop(laravel::task::spawn(async move {
             loop {
                 match redis::default_connection() {
-                    Ok(conn) => match conn.subscribe(CHANNEL).await {
+                    Ok(conn) => match conn.subscribe(channel()).await {
                         Ok(mut messages) => {
                             while let Some(msg) = messages.next().await {
                                 match msg.json::<Event>() {

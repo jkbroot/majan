@@ -30,12 +30,14 @@
 //! - [`i18n`]        translatable fields (one jsonb column, locale fallback chain)
 //! - [`settings`]    system settings changed from the panel (project name, content languages)
 //! - [`storage`]     multi-disk S3-compatible storage with visibility rules
+//! - [`branch`]      database branches: names, which tables keep their rows, start checks
 //! - [`ports`]       traits the infrastructure layer implements
 
 pub mod access;
 pub mod assistant;
 pub mod auth;
 pub mod backup;
+pub mod branch;
 pub mod csvio;
 pub mod dashboard;
 pub mod ddl;

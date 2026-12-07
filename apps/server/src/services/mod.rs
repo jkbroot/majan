@@ -3,6 +3,7 @@ pub mod access;
 pub mod adopt;
 pub mod backup;
 pub mod bookmarks;
+pub mod branches;
 pub mod branding;
 pub mod challenges;
 pub mod comments;
