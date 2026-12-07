@@ -15,6 +15,7 @@ import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { collectionLabel, displayRow, useCollections } from '@/lib/schema'
 import type { Collection, ListResponse, Row } from '@/lib/types'
+import { useServerInfo } from '@/lib/server-info'
 import { useAuth } from '@/providers/auth'
 
 import { moduleLabelKey } from './module-nav'
@@ -78,6 +79,7 @@ function Palette({ onClose }: { onClose: () => void }) {
   const platform = useIsPlatformAdmin()
   const { admin } = useAuth()
   const tenants = useTenants()
+  const perSchema = useServerInfo().data?.tenancy === 'schema_per_tenant'
   const { data: extensions } = useExtensions()
 
   useEffect(() => {
@@ -88,7 +90,7 @@ function Palette({ onClose }: { onClose: () => void }) {
   const visible = collections.filter((c) => !c.meta?.hidden)
   const go: Entry[] = useMemo(() => {
     const q = norm(text.trim())
-    const modules = MODULES.filter((m) => (m.id !== 'tenants' || tenants.data?.shared) && mayOpen(m.audience, { platform, superAdmin: !!admin?.super_admin })).map<Entry>((m) => ({
+    const modules = MODULES.filter((m) => (m.id !== 'tenants' || tenants.data?.shared) && mayOpen(m.audience, { platform, superAdmin: !!admin?.super_admin, perSchema })).map<Entry>((m) => ({
       key: `m:${m.id}`, label: t(moduleLabelKey(m.id)), icon: m.icon, to: m.to,
     }))
     // Modules from plugins sit with the built-in ones.
@@ -98,7 +100,7 @@ function Palette({ onClose }: { onClose: () => void }) {
     const cols = visible.map<Entry>((c) => ({ key: `c:${c.name}`, label: collectionLabel(c, locale), hint: c.name, icon: FileText, to: `/content/${c.name}` }))
     const all = [...modules, ...plugged, ...cols]
     return (q ? all.filter((e) => norm(e.label).includes(q) || (e.hint && norm(e.hint).includes(q))) : all).slice(0, q ? 8 : 6)
-  }, [text, visible, locale, platform, tenants.data, extensions, t])
+  }, [text, visible, locale, platform, perSchema, tenants.data, extensions, t])
 
   // Items: the first collections in the list, searched in parallel.
   const searched: Collection[] = query.length >= 2 ? visible.filter((c) => !c.meta?.singleton).slice(0, SEARCHED) : []

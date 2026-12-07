@@ -571,13 +571,14 @@ fn random_hex(bytes: usize) -> String {
 /// Password hashes stay, so admins sign in to the preview as usual.
 async fn scrub(pool: &PgPool) -> laravel::Result<()> {
     let mut tx = pool.begin().await.map_err(db)?;
-    let flows: Vec<String> = sqlx::query_scalar("SELECT key FROM majan_flows WHERE secret IS NOT NULL")
+    // By id: keys repeat across tenants.
+    let flows: Vec<i64> = sqlx::query_scalar("SELECT id FROM majan_flows WHERE secret IS NOT NULL")
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-    for key in flows {
-        sqlx::query("UPDATE majan_flows SET secret = $2 WHERE key = $1")
-            .bind(&key)
+    for id in flows {
+        sqlx::query("UPDATE majan_flows SET secret = $2 WHERE id = $1")
+            .bind(id)
             .bind(random_hex(24))
             .execute(&mut *tx)
             .await

@@ -199,7 +199,7 @@ async fn run_handler(engine: &Engine, endpoint: &Endpoint, input: &Map<String, V
     match &endpoint.handler {
         Handler::Flow { flow } => {
             let trigger = json!({ "type": "endpoint", "endpoint": endpoint.id, "input": input });
-            super::flows::run_inline(engine, flow, trigger, principal, 0).await
+            super::flows::run_inline(engine, flow, None, trigger, principal, 0).await
         }
         Handler::Query { collection, query } => {
             let rendered = flow::render(query, &ctx);
@@ -244,7 +244,7 @@ pub async fn validate(engine: &Engine, endpoint: &Endpoint) -> laravel::Result<(
     all.push(endpoint.clone());
     EndpointRouter::build(all).map_err(error::core)?;
     match &endpoint.handler {
-        Handler::Flow { flow } if super::flows::load(engine, flow).await?.is_none() => Err(laravel::abort_with(422, format!("unknown flow `{flow}`"))),
+        Handler::Flow { flow } if super::flows::load_owned(engine, flow, None).await?.is_none() => Err(laravel::abort_with(422, format!("unknown flow `{flow}`"))),
         Handler::Query { collection, .. } if engine.find(collection).await.map_err(error::port)?.is_none() => {
             Err(laravel::abort_with(422, format!("unknown collection `{collection}`")))
         }

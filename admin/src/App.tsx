@@ -53,14 +53,15 @@ const router = createBrowserRouter([
       { path: 'account', element: <AccountPage /> },
       { path: 'users', element: <UsersPage /> },
       { path: 'workspace', element: <WorkspacePage /> },
+      // Platform admins build base flows; tenant admins their own (the server decides).
+      { path: 'flows', element: <FlowsPage /> },
+      { path: 'flows/:key', element: <FlowPage />, handle: { bleed: true } },
       // The backend itself: platform super admins only (the server refuses the rest too).
       {
         element: <PlatformOnly />,
         children: [
           { path: 'access', element: <AccessPage /> },
-          { path: 'flows', element: <FlowsPage /> },
           { path: 'endpoints', element: <EndpointsPage /> },
-          { path: 'flows/:key', element: <FlowPage />, handle: { bleed: true } },
           { path: 'api-docs', element: <ApiDocsPage /> },
           { path: 'tenants', element: <TenantsPage /> },
           { path: 'sign-in-apps', element: <SignInAppsPage /> },

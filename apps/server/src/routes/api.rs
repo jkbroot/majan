@@ -340,6 +340,9 @@ pub fn routes(route: &mut Router) {
     route
         .post("/flows/hooks/{key}", flows::webhook)
         .middleware(Throttle::per_minute(120).bucket("webhooks"));
+    route
+        .post("/flows/hooks/{tenant}/{key}", flows::tenant_webhook)
+        .middleware(Throttle::per_minute(120).bucket("webhooks"));
     // Email sign-up and sign-in; each address also has its own limit.
     route
         .post("/auth/register", email_auth::register)

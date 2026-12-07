@@ -2244,13 +2244,17 @@
       "version_promote": "نشر مسودة",
       "version_delete": "حذف مسودة",
       "comment_update": "تعديل تعليق",
-      "comment_delete": "حذف تعليق"
+      "comment_delete": "حذف تعليق",
+      "flow_save": "حفظ أتمتة",
+      "flow_delete": "حذف أتمتة",
+      "flow_run": "تشغيل أتمتة"
     },
     "targets": {
       "users": "مستخدمو التطبيق",
       "majan_admins": "مستخدمو اللوحة",
       "majan_files": "الملفات",
-      "majan_tenants": "الهوية"
+      "majan_tenants": "الهوية",
+      "majan_flows": "الأتمتة"
     }
   }
 }

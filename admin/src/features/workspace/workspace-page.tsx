@@ -68,8 +68,8 @@ interface Entry {
   created_at: string | null
 }
 
-const SYSTEM_TARGETS = ['users', 'majan_admins', 'majan_files', 'majan_tenants']
-const KNOWN_ACTIONS = ['create', 'update', 'delete', 'branding', 'domain', 'revert', 'export', 'forget', 'version_create', 'version_save', 'version_promote', 'version_delete', 'comment_update', 'comment_delete']
+const SYSTEM_TARGETS = ['users', 'majan_admins', 'majan_files', 'majan_tenants', 'majan_flows']
+const KNOWN_ACTIONS = ['create', 'update', 'delete', 'branding', 'domain', 'revert', 'export', 'forget', 'version_create', 'version_save', 'version_promote', 'version_delete', 'comment_update', 'comment_delete', 'flow_save', 'flow_delete', 'flow_run']
 
 function ActivityTab() {
   const { t, i18n } = useTranslation()

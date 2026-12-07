@@ -119,7 +119,8 @@ function ModuleRail({ active, branding }: { active: Module | null; branding: Bra
   const tenants = useTenants()
   const platform = useIsPlatformAdmin()
   const { admin } = useAuth()
-  const modules = MODULES.filter((m) => (m.id !== 'tenants' || tenants.data?.shared) && mayOpen(m.audience, { platform, superAdmin: !!admin?.super_admin }))
+  const perSchema = useServerInfo().data?.tenancy === 'schema_per_tenant'
+  const modules = MODULES.filter((m) => (m.id !== 'tenants' || tenants.data?.shared) && mayOpen(m.audience, { platform, superAdmin: !!admin?.super_admin, perSchema }))
   const groups = (['work', 'build', 'platform'] as const).map((g) => modules.filter((m) => m.group === g))
 
   return (

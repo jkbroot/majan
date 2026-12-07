@@ -12,9 +12,10 @@ import { Badge, EmptyState, ErrorNote, Skeleton } from '@/components/ui/misc'
 import { Switch } from '@/components/ui/switch'
 import { api, ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { useIsPlatformAdmin } from '../tenants/use-tenants'
 
 import { useAccess } from '../access/use-access'
-import { FlowCanvas, Palette, positionsOf, withPositions } from './flow-canvas'
+import { FlowCanvas, Palette, PLATFORM_ONLY_OPS, positionsOf, withPositions } from './flow-canvas'
 import { JsonField } from './json-field'
 import { nextId, TRIGGER_ID } from './layout'
 import { NodeSheet } from './node-sheet'
@@ -66,11 +67,12 @@ export function FlowPage() {
   useEffect(() => localStorage.setItem('majan.flows.palette', palette ? '1' : '0'), [palette])
   const history = useHistory(null)
   const draft = history.flow
-  const { data: access } = useAccess()
+  const platform = useIsPlatformAdmin()
+  const { data: access } = useAccess(platform)
 
   const loaded = useQuery({
     queryKey: ['flow', key],
-    queryFn: () => api.get<{ data: { flow: Flow; secret: string | null } }>(`/admin/flows/${key}`).then((r) => r.data),
+    queryFn: () => api.get<{ data: { flow: Flow; secret: string | null; hook?: string } }>(`/admin/flows/${key}`).then((r) => r.data),
   })
   const list = useQuery({ queryKey: ['flows'], queryFn: () => api.get<{ data: { flow: Flow }[] }>('/admin/flows').then((r) => r.data.map((x) => x.flow.id)) })
   const runs = useQuery({
@@ -213,7 +215,7 @@ export function FlowPage() {
       {tab === 'editor' ? (
         <div className="flex min-h-0 flex-1">
           {palette ? (
-            <Palette onAdd={(op) => addStep(op)} onCollapse={() => setPalette(false)} />
+            <Palette onAdd={(op) => addStep(op)} onCollapse={() => setPalette(false)} hide={platform ? [] : PLATFORM_ONLY_OPS} />
           ) : (
             <div className="flex shrink-0 flex-col items-center border-e bg-sidebar p-1.5">
               <Button variant="ghost" size="icon" onClick={() => setPalette(true)} aria-label={t('flows.show_palette')} title={t('flows.show_palette')}>
@@ -248,6 +250,7 @@ export function FlowPage() {
               open
               flow={draft}
               secret={loaded.data?.secret ?? null}
+              hook={loaded.data?.hook}
               policies={access?.policies.map((p) => ({ id: p.id, name: p.name })) ?? []}
               onChange={history.set}
               onClose={() => setSelected(null)}

@@ -2200,13 +2200,17 @@
       "version_promote": "Draft published",
       "version_delete": "Draft deleted",
       "comment_update": "Comment edited",
-      "comment_delete": "Comment deleted"
+      "comment_delete": "Comment deleted",
+      "flow_save": "Flow saved",
+      "flow_delete": "Flow deleted",
+      "flow_run": "Flow run"
     },
     "targets": {
       "users": "App users",
       "majan_admins": "Panel users",
       "majan_files": "Files",
-      "majan_tenants": "Branding"
+      "majan_tenants": "Branding",
+      "majan_flows": "Flows"
     }
   }
 }

@@ -11,10 +11,11 @@ import type { Flow, Trigger } from './types'
 
 const ACTIONS = ['create', 'update', 'delete'] as const
 
-export function TriggerSheet({ open, flow, secret, policies, onChange, onClose, docked }: {
+export function TriggerSheet({ open, flow, secret, hook, policies, onChange, onClose, docked }: {
   open: boolean
   flow: Flow
   secret: string | null
+  hook?: string
   policies: { id: string; name: string }[]
   onChange: (f: Flow) => void
   onClose: () => void
@@ -24,7 +25,7 @@ export function TriggerSheet({ open, flow, secret, policies, onChange, onClose, 
   const { data: collections = [] } = useCollections()
   const tr = flow.trigger
   const setTrigger = (trigger: Trigger) => onChange({ ...flow, trigger })
-  const hookUrl = `${location.origin}/api/v1/flows/hooks/${flow.id}`
+  const hookUrl = `${location.origin}/api/v1${hook ?? `/flows/hooks/${flow.id}`}`
 
   const pickType = (type: Trigger['type']) => {
     const fresh: Record<Trigger['type'], Trigger> = {

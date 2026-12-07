@@ -275,7 +275,7 @@ async fn write_rest(engine: &Engine, t: &Template, p: &Preview, created: &mut Cr
             &f.id,
         )
         .await?;
-        super::flows::save(engine, &f.id, f.clone()).await?;
+        super::flows::save(engine, &f.id, None, f.clone()).await?;
         created.flows.push(f.id.clone());
     }
     for e in &t.endpoints {
@@ -348,7 +348,7 @@ async fn undo(engine: &Engine, c: &Created) -> bool {
     for k in &c.flows {
         log(
             "flow",
-            sqlx::query("DELETE FROM majan_flows WHERE key = $1")
+            sqlx::query("DELETE FROM majan_flows WHERE key = $1 AND tenant_id IS NULL")
                 .bind(k)
                 .execute(engine.pool())
                 .await
@@ -481,9 +481,10 @@ pub async fn export(engine: &Engine, id: &str) -> laravel::Result<Template> {
             TemplatePolicy { policy, roles }
         })
         .collect();
-    let flows = super::flows::load_all(engine)
+    let flows = super::flows::load_for(engine, None)
         .await?
         .into_iter()
+        .filter(|r| r.tenant.is_none())
         .map(|r| r.flow)
         .collect();
     let endpoints = super::endpoints::load_all(engine).await?;

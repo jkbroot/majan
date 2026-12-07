@@ -3,7 +3,7 @@ import { AppWindow, BookOpen, Building2, Database, FileText, FolderOpen, Gauge, 
 
 export type ModuleId = 'dashboard' | 'content' | 'files' | 'model' | 'flows' | 'endpoints' | 'panels' | 'plugins' | 'templates' | 'access' | 'sign_in_apps' | 'api_docs' | 'tenants' | 'logs' | 'settings' | 'users' | 'workspace'
 
-export type Audience = 'everyone' | 'admins' | 'tenant_admins' | 'platform'
+export type Audience = 'everyone' | 'admins' | 'tenant_admins' | 'builders' | 'platform'
 
 export interface Module {
   id: ModuleId
@@ -15,6 +15,8 @@ export interface Module {
    * Who sees it: `everyone` (policies decide what is inside), `admins`
    * (super admins, platform or tenant: they manage their own accounts), or
    * `tenant_admins` (super admins of a tenant: their own workspace), or
+   * `builders` (platform super admins, and tenant admins where each tenant
+   * has its own schema: they build on their own tenant), or
    * `platform` (platform super admins only: the backend itself).
    */
   audience: Audience
@@ -29,7 +31,7 @@ export const MODULES: Module[] = [
   { id: 'users', to: '/users', icon: Users, group: 'work', audience: 'admins' },
   { id: 'workspace', to: '/workspace', icon: Store, group: 'work', audience: 'tenant_admins' },
   { id: 'model', nav: true, to: '/model', icon: Database, group: 'build', audience: 'platform' },
-  { id: 'flows', nav: true, to: '/flows', icon: Workflow, group: 'build', audience: 'platform' },
+  { id: 'flows', nav: true, to: '/flows', icon: Workflow, group: 'build', audience: 'builders' },
   { id: 'endpoints', to: '/endpoints', icon: PlugZap, group: 'build', audience: 'platform' },
   { id: 'panels', to: '/panels', icon: LayoutPanelLeft, group: 'build', audience: 'platform' },
   { id: 'plugins', to: '/plugins', icon: Puzzle, group: 'build', audience: 'platform' },
@@ -43,8 +45,9 @@ export const MODULES: Module[] = [
 ]
 
 /** Whether an account sees a module. */
-export function mayOpen(audience: Audience, who: { platform: boolean; superAdmin: boolean }): boolean {
+export function mayOpen(audience: Audience, who: { platform: boolean; superAdmin: boolean; perSchema?: boolean }): boolean {
   if (audience === 'everyone') return true
+  if (audience === 'builders') return who.platform || (who.superAdmin && !!who.perSchema)
   if (audience === 'admins') return who.superAdmin
   if (audience === 'tenant_admins') return who.superAdmin && !who.platform
   return who.platform

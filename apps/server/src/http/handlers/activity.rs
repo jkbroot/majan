@@ -47,7 +47,7 @@ pub async fn index(
             .map(|c| c.name.as_str().to_owned())
             .filter(|n| !majan_core::schema::is_system_collection(n))
             .collect();
-        names.extend(["majan_files", "users", "majan_admins"].map(str::to_owned));
+        names.extend(["majan_files", "users", "majan_admins", "majan_flows"].map(str::to_owned));
         (Some(own), Some(names))
     };
     // Tenant admins see changes to their data, never platform tooling (assistant, model work).
@@ -55,6 +55,7 @@ pub async fn index(
         vec![
             "create", "update", "delete", "revert", "branding", "domain", "export", "forget",
             "version_create", "version_save", "version_promote", "version_delete", "comment_update", "comment_delete",
+            "flow_save", "flow_delete", "flow_run",
         ]
     });
     let limit = p.limit.unwrap_or(50).clamp(1, 200);
