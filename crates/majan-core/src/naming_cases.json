@@ -1,0 +1,89 @@
+{
+  "singular": {
+    "products": "product",
+    "categories": "category",
+    "order_items": "order_item",
+    "statuses": "status",
+    "addresses": "address",
+    "boxes": "box",
+    "branches": "branch",
+    "wishes": "wish",
+    "buses": "bus",
+    "courses": "course",
+    "houses": "house",
+    "people": "person",
+    "children": "child",
+    "men": "man",
+    "women": "woman",
+    "news": "news",
+    "staff": "staff",
+    "data": "data",
+    "status": "status",
+    "analysis": "analysis",
+    "companies": "company",
+    "days": "day",
+    "keys": "key",
+    "tags": "tag",
+    "post": "post",
+    "blog_posts": "blog_post",
+    "media": "media",
+    "series": "series",
+    "teeth": "tooth"
+  },
+  "plural": {
+    "product": "products",
+    "category": "categories",
+    "order_item": "order_items",
+    "status": "statuses",
+    "address": "addresses",
+    "box": "boxes",
+    "branch": "branches",
+    "wish": "wishes",
+    "bus": "buses",
+    "person": "people",
+    "child": "children",
+    "news": "news",
+    "staff": "staff",
+    "day": "days",
+    "key": "keys",
+    "company": "companies",
+    "blog_post": "blog_posts",
+    "media": "media",
+    "tooth": "teeth",
+    "products": "products",
+    "categories": "categories",
+    "people": "people",
+    "statuses": "statuses",
+    "addresses": "addresses",
+    "order_items": "order_items",
+    "tags": "tags",
+    "analysis": "analyses"
+  },
+  "pivot": [
+    [
+      "posts",
+      "tags",
+      "post_tag"
+    ],
+    [
+      "tags",
+      "posts",
+      "post_tag"
+    ],
+    [
+      "roles",
+      "users_x",
+      "role_users_x"
+    ],
+    [
+      "categories",
+      "products",
+      "category_product"
+    ],
+    [
+      "people",
+      "people",
+      "person_person"
+    ]
+  ]
+}

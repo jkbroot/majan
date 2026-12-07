@@ -1,0 +1,26 @@
+[package]
+name = "majan-script-guest"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Built for wasm32-unknown-unknown and run by the server inside wasmtime.
+# Not a workspace member: it targets WASM only (see build.sh).
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+boa_engine = { version = "0.20", default-features = false }
+serde_json = "1"
+# No entropy source inside the sandbox: a fixed-seed generator keeps runs reproducible.
+getrandom = { version = "0.2", features = ["custom"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

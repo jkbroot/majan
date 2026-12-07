@@ -1,0 +1,161 @@
+{
+  "format": 1,
+  "id": "bookings",
+  "version": "1.0.0",
+  "name": {"ar": "حجوزات ومواعيد", "en": "Bookings and appointments"},
+  "description": {
+    "ar": "خدمات وموظفون وحجوزات (لعيادة أو صالون أو مكتب)، يحجز العميل بنفسه ويرى حجوزاته فقط، ويُنبَّه المشرفون بكل حجز جديد، مع واجهة للخدمات المتاحة ولوحة للحجوزات.",
+    "en": "Services, staff and bookings (for a clinic, salon or office). Customers book and see only their own bookings, admins are notified of each booking, an endpoint lists available services, and a dashboard tracks bookings."
+  },
+  "requires": {"features": ["app_auth"], "locales": ["ar"]},
+  "collections": [
+    {
+      "name": "services",
+      "labels": {"ar": "الخدمات", "en": "Services"},
+      "icon": "briefcase",
+      "fields": [
+        {"name": "name", "type": "string", "nullable": true, "translations": {"required": ["ar"]}, "meta": {"interface": "input", "labels": {"ar": "الاسم", "en": "Name"}, "sort": 1}},
+        {"name": "duration_minutes", "type": "integer", "default": 30, "rules": {"min": 5, "max": 480}, "meta": {"interface": "input", "labels": {"ar": "المدة بالدقائق", "en": "Duration (minutes)"}, "sort": 2}},
+        {"name": "price", "type": "decimal", "nullable": true, "rules": {"min": 0}, "meta": {"interface": "input", "labels": {"ar": "السعر", "en": "Price"}, "sort": 3}},
+        {"name": "active", "type": "boolean", "default": true, "meta": {"interface": "toggle", "labels": {"ar": "متاحة", "en": "Active"}, "sort": 4}}
+      ]
+    },
+    {
+      "name": "staff",
+      "labels": {"ar": "الموظفون", "en": "Staff"},
+      "icon": "users",
+      "fields": [
+        {"name": "name", "type": "string", "meta": {"interface": "input", "labels": {"ar": "الاسم", "en": "Name"}, "sort": 1}},
+        {"name": "title", "type": "string", "nullable": true, "translations": {"required": []}, "meta": {"interface": "input", "labels": {"ar": "المسمّى", "en": "Title"}, "sort": 2}},
+        {"name": "active", "type": "boolean", "default": true, "meta": {"interface": "toggle", "labels": {"ar": "متاح", "en": "Active"}, "sort": 3}}
+      ]
+    },
+    {
+      "name": "bookings",
+      "labels": {"ar": "الحجوزات", "en": "Bookings"},
+      "icon": "calendar",
+      "fields": [
+        {"name": "service", "type": "big_integer", "relation": {"kind": "m2o", "collection": "services", "on_delete": "restrict", "reverse": "bookings"}, "meta": {"interface": "m2o", "labels": {"ar": "الخدمة", "en": "Service"}, "sort": 1}},
+        {
+          "name": "staff_member",
+          "type": "big_integer",
+          "nullable": true,
+          "relation": {"kind": "m2o", "collection": "staff", "on_delete": "set_null", "reverse": "bookings"},
+          "meta": {"interface": "m2o", "labels": {"ar": "الموظف", "en": "Staff member"}, "sort": 2}
+        },
+        {"name": "customer_id", "type": "big_integer", "nullable": true, "meta": {"interface": "input", "labels": {"ar": "العميل", "en": "Customer"}, "sort": 3}},
+        {"name": "customer_name", "type": "string", "rules": {"min": 2, "max": 100}, "meta": {"interface": "input", "labels": {"ar": "اسم العميل", "en": "Customer name"}, "sort": 4}},
+        {"name": "phone", "type": "string", "nullable": true, "meta": {"interface": "input", "labels": {"ar": "الجوال", "en": "Phone"}, "sort": 5}},
+        {"name": "starts_at", "type": "date_time", "meta": {"interface": "datetime", "labels": {"ar": "الموعد", "en": "Starts at"}, "sort": 6}},
+        {"name": "status", "type": "string", "default": "requested", "rules": {"choices": ["requested", "confirmed", "done", "cancelled"]}, "meta": {"interface": "select", "labels": {"ar": "الحالة", "en": "Status"}, "sort": 7}},
+        {"name": "notes", "type": "text", "nullable": true, "meta": {"interface": "textarea", "labels": {"ar": "ملاحظات", "en": "Notes"}, "sort": 8}}
+      ]
+    }
+  ],
+  "roles": [{"scope": "panel", "name": "bookings_manager"}],
+  "policies": [
+    {
+      "id": "bookings_public",
+      "name": "Bookable services (everyone)",
+      "roles": [{"scope": "app", "name": "public"}, {"scope": "app", "name": "customer"}],
+      "rules": [
+        {"collection": "services", "action": "read", "fields": ["id", "name", "duration_minutes", "price"], "filter": {"active": {"_eq": true}}},
+        {"collection": "staff", "action": "read", "fields": ["id", "name", "title"], "filter": {"active": {"_eq": true}}}
+      ]
+    },
+    {
+      "id": "bookings_customer",
+      "name": "Customers: own bookings",
+      "roles": [{"scope": "app", "name": "customer"}],
+      "rules": [
+        {"collection": "bookings", "action": "create", "fields": ["service", "staff_member", "customer_name", "phone", "starts_at", "notes"], "presets": {"customer_id": "$CURRENT_USER"}},
+        {"collection": "bookings", "action": "read", "filter": {"customer_id": {"_eq": "$CURRENT_USER"}}}
+      ]
+    },
+    {
+      "id": "bookings_manager",
+      "name": "Bookings managers",
+      "panel_access": true,
+      "roles": [{"scope": "panel", "name": "bookings_manager"}],
+      "rules": [
+        {"collection": "services", "action": "create"},
+        {"collection": "services", "action": "read"},
+        {"collection": "services", "action": "update"},
+        {"collection": "staff", "action": "create"},
+        {"collection": "staff", "action": "read"},
+        {"collection": "staff", "action": "update"},
+        {"collection": "bookings", "action": "read"},
+        {"collection": "bookings", "action": "update"}
+      ]
+    },
+    {
+      "id": "bookings_cancel_service",
+      "name": "Bookings: cancel a requested booking (used by the bookings_cancel flow)",
+      "roles": [],
+      "rules": [
+        {"collection": "bookings", "action": "read", "fields": ["id", "status"], "filter": {"status": {"_eq": "requested"}}},
+        {"collection": "bookings", "action": "update", "fields": ["status"], "filter": {"status": {"_eq": "requested"}}}
+      ]
+    }
+  ],
+  "flows": [
+    {
+      "id": "bookings_new",
+      "name": "New booking: notify admins",
+      "trigger": {"type": "event", "collections": ["bookings"], "actions": ["create"]},
+      "start": "notify",
+      "nodes": {
+        "notify": {"op": "notify", "admins": "super", "title": "حجز جديد / New booking", "message": "{{ $trigger.payload.customer_name }}: {{ $trigger.payload.starts_at }}", "link": "/content/bookings"}
+      }
+    },
+    {
+      "id": "bookings_cancel",
+      "name": "Customer cancels a requested booking",
+      "trigger": {"type": "flow"},
+      "start": "find",
+      "nodes": {
+        "find": {"op": "read_items", "collection": "bookings", "query": {"filter": {"id": {"_eq": "{{ $trigger.input.id }}"}, "status": {"_eq": "requested"}}, "fields": ["id"], "limit": 1}, "next": {"success": "mine"}},
+        "mine": {"op": "condition", "filter": {"find": {"_some": {"id": {"_nnull": true}}}}, "next": {"success": "cancel", "failure": "nope"}},
+        "nope": {"op": "throw", "message": "no requested booking with this id", "status": 404},
+        "cancel": {"op": "run_flow", "flow": "bookings_cancel_apply", "payload": {"id": "{{ $trigger.input.id }}"}}
+      }
+    },
+    {
+      "id": "bookings_cancel_apply",
+      "name": "Cancel a requested booking (runs with its own policy)",
+      "trigger": {"type": "flow"},
+      "run_as": "flow_policy",
+      "policy": "bookings_cancel_service",
+      "start": "cancel",
+      "nodes": {"cancel": {"op": "update_items", "collection": "bookings", "filter": {"id": {"_eq": "{{ $trigger.payload.id }}"}, "status": {"_eq": "requested"}}, "payload": {"status": "cancelled"}}}
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "bookings_services",
+      "method": "GET",
+      "path": "/bookings/services",
+      "auth": {"type": "public"},
+      "handler": {"type": "query", "collection": "services", "query": {"fields": ["id", "name", "duration_minutes", "price"], "sort": ["id"], "limit": 100}},
+      "rate_limit": {"per_minute": 120, "by": "ip"},
+      "cache_seconds": 60,
+      "description": {"ar": "الخدمات المتاحة للحجز.", "en": "Services that can be booked."}
+    },
+    {
+      "id": "bookings_cancel",
+      "method": "POST",
+      "path": "/bookings/{id}/cancel",
+      "auth": {"type": "app_user"},
+      "input": {"id": {"type": "integer", "required": true}},
+      "handler": {"type": "flow", "flow": "bookings_cancel"},
+      "rate_limit": {"per_minute": 20, "by": "user"}
+    }
+  ],
+  "dashboards": {
+    "bookings": [
+      {"kind": "metric", "title": {"ar": "الحجوزات", "en": "Bookings"}, "query": {"collection": "bookings", "aggregate": "count"}, "x": 0, "y": 0, "w": 4, "h": 2},
+      {"kind": "pie", "title": {"ar": "حسب الحالة", "en": "By status"}, "query": {"collection": "bookings", "aggregate": "count", "group_by": "status"}, "x": 4, "y": 0, "w": 8, "h": 4},
+      {"kind": "bar", "title": {"ar": "حسب الخدمة", "en": "By service"}, "query": {"collection": "bookings", "aggregate": "count", "group_by": "service"}, "x": 0, "y": 2, "w": 4, "h": 4}
+    ]
+  }
+}

@@ -1,0 +1,57 @@
+[package]
+name = "majan-server"
+description = "Majan HTTP server: the Laravel for Rust adapter around majan-core."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version = "1.99"
+repository.workspace = true
+publish = false
+
+# Laravel for Rust imports the application as `app`; keep this name.
+[lib]
+name = "app"
+
+[[bin]]
+name = "majan"
+path = "src/main.rs"
+
+[dependencies]
+majan-core.workspace = true
+# The ONLY crate that ties us to the framework. Pinned exactly while it is pre-1.0;
+# upgrades are a deliberate, tested change (see docs/UPGRADING.md).
+laravel-rust = { version = "=0.2.0", default-features = false, features = ["database-postgres", "redis", "s3"] }
+# Same major as laravel-rust's own sqlx, so Cargo builds it once.
+# Reads `.env` before legacy `ASAS_*` names are mapped (see main.rs).
+dotenvy = "0.15"
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres", "json", "chrono", "derive"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { version = "1", features = ["fs", "io-util", "macros", "process", "sync"] }
+tracing = "0.1"
+sha2 = "0.10"
+hex = "0.4"
+# Thumbnails: pure Rust codecs only (no C libraries in the image).
+# Flow scripts: a JavaScript engine compiled to WASM, run with fuel, memory and time limits.
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std", "anyhow"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+rand = "0.9"
+p256 = "0.14"
+base64 = "0.22"
+toml = "0.9"
+url = "2"
+hmac = "0.12"
+futures = "0.3"
+# Resumable uploads: bytes for streamed chunks; infer sniffs the finished file (same as the framework).
+bytes = "1"
+infer = "0.19"
+# WebSockets: the same axum the framework uses, with its `ws` upgrade (tokio-tungstenite).
+axum = { version = "0.8", default-features = false, features = ["ws"] }
+jsonwebtoken = { version = "12", features = ["rust_crypto"] }
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+# GraphQL: parsing, validation, variables, fragments and introspection; resolvers call DataService.
+async-graphql = { version = "=7.2.1", default-features = false, features = ["dynamic-schema"] }
+
+[dev-dependencies]
+wat = "1"

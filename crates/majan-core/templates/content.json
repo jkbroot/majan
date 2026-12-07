@@ -1,0 +1,111 @@
+{
+  "format": 1,
+  "id": "content",
+  "version": "1.0.0",
+  "name": {"ar": "محتوى ومدونة", "en": "Content and blog"},
+  "description": {
+    "ar": "مقالات بلغتين مع كتّاب ومواضيع وصورة غلاف، وحالة نشر، وصلاحيات للمحررين، وتنبيه عند كل مقال جديد، وواجهة لجلب المقال برابطه.",
+    "en": "Bilingual articles with writers, topics and a cover image, a publishing status, editor permissions, a notice for each new article, and an endpoint that fetches an article by slug."
+  },
+  "requires": {"features": ["files"], "locales": ["ar"]},
+  "collections": [
+    {
+      "name": "writers",
+      "labels": {"ar": "الكتّاب", "en": "Writers"},
+      "icon": "user",
+      "fields": [
+        {"name": "name", "type": "string", "meta": {"interface": "input", "labels": {"ar": "الاسم", "en": "Name"}, "sort": 1}},
+        {"name": "bio", "type": "text", "nullable": true, "translations": {"required": []}, "meta": {"interface": "textarea", "labels": {"ar": "نبذة", "en": "Bio"}, "sort": 2}}
+      ]
+    },
+    {
+      "name": "topics",
+      "labels": {"ar": "المواضيع", "en": "Topics"},
+      "icon": "tag",
+      "fields": [
+        {"name": "name", "type": "string", "nullable": true, "translations": {"required": ["ar"]}, "meta": {"interface": "input", "labels": {"ar": "الاسم", "en": "Name"}, "sort": 1}},
+        {"name": "slug", "type": "string", "unique": true, "rules": {"pattern": "[a-z0-9-]+"}, "meta": {"interface": "slug", "labels": {"ar": "المعرّف في الرابط", "en": "Slug"}, "sort": 2}}
+      ]
+    },
+    {
+      "name": "articles",
+      "labels": {"ar": "المقالات", "en": "Articles"},
+      "icon": "file-text",
+      "soft_delete": true,
+      "fields": [
+        {"name": "title", "type": "string", "nullable": true, "translations": {"required": ["ar"]}, "meta": {"interface": "input", "labels": {"ar": "العنوان", "en": "Title"}, "sort": 1}},
+        {"name": "slug", "type": "string", "unique": true, "rules": {"pattern": "[a-z0-9-]+"}, "meta": {"interface": "slug", "labels": {"ar": "المعرّف في الرابط", "en": "Slug"}, "sort": 2}},
+        {"name": "summary", "type": "text", "nullable": true, "translations": {"required": []}, "meta": {"interface": "textarea", "labels": {"ar": "الملخص", "en": "Summary"}, "sort": 3}},
+        {"name": "body", "type": "text", "nullable": true, "translations": {"required": []}, "meta": {"interface": "markdown", "labels": {"ar": "النص", "en": "Body"}, "sort": 4}},
+        {"name": "status", "type": "string", "default": "draft", "rules": {"choices": ["draft", "review", "published"]}, "meta": {"interface": "select", "labels": {"ar": "الحالة", "en": "Status"}, "sort": 5}},
+        {"name": "published_at", "type": "date_time", "nullable": true, "meta": {"interface": "datetime", "labels": {"ar": "تاريخ النشر", "en": "Published at"}, "sort": 6}},
+        {"name": "cover", "type": "big_integer", "nullable": true, "relation": {"kind": "m2o", "collection": "majan_files", "on_delete": "set_null"}, "meta": {"interface": "image", "labels": {"ar": "صورة الغلاف", "en": "Cover"}, "sort": 7}},
+        {"name": "writer", "type": "big_integer", "nullable": true, "relation": {"kind": "m2o", "collection": "writers", "on_delete": "set_null", "reverse": "articles"}, "meta": {"interface": "m2o", "labels": {"ar": "الكاتب", "en": "Writer"}, "sort": 8}},
+        {"name": "topics", "type": "alias", "relation": {"kind": "m2m", "collection": "topics", "reverse": "articles"}, "meta": {"interface": "m2m", "labels": {"ar": "المواضيع", "en": "Topics"}, "sort": 9}}
+      ]
+    }
+  ],
+  "roles": [
+    {"scope": "panel", "name": "content_editor"}
+  ],
+  "policies": [
+    {
+      "id": "content_public", "name": "Published content (everyone)",
+      "roles": [{"scope": "app", "name": "public"}, {"scope": "app", "name": "customer"}],
+      "rules": [
+        {"collection": "articles", "action": "read", "fields": ["id", "title", "slug", "summary", "body", "published_at", "cover", "writer", "topics"], "filter": {"status": {"_eq": "published"}}},
+        {"collection": "writers", "action": "read", "fields": ["id", "name", "bio"]},
+        {"collection": "topics", "action": "read"}
+      ]
+    },
+    {
+      "id": "content_editor", "name": "Content editors", "panel_access": true,
+      "roles": [{"scope": "panel", "name": "content_editor"}],
+      "rules": [
+        {"collection": "articles", "action": "create"}, {"collection": "articles", "action": "read"}, {"collection": "articles", "action": "update"}, {"collection": "articles", "action": "delete"},
+        {"collection": "writers", "action": "create"}, {"collection": "writers", "action": "read"}, {"collection": "writers", "action": "update"},
+        {"collection": "topics", "action": "create"}, {"collection": "topics", "action": "read"}, {"collection": "topics", "action": "update"},
+        {"collection": "majan_files", "action": "create"}, {"collection": "majan_files", "action": "read"}
+      ]
+    }
+  ],
+  "flows": [
+    {
+      "id": "content_new_article",
+      "name": "New article: notify admins",
+      "trigger": {"type": "event", "collections": ["articles"], "actions": ["create"]},
+      "start": "notify",
+      "nodes": {
+        "notify": {
+          "op": "notify", "admins": "super",
+          "title": "مقال جديد / New article",
+          "message": "مقال رقم {{ $trigger.key }} ({{ $trigger.payload.slug }})",
+          "link": "/content/articles"
+        }
+      }
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "content_article",
+      "method": "GET",
+      "path": "/content/articles/{slug}",
+      "auth": {"type": "public"},
+      "input": {"slug": {"type": "string", "required": true, "min": 1, "max": 200}},
+      "handler": {
+        "type": "query", "collection": "articles",
+        "query": {"fields": ["id", "title", "slug", "summary", "body", "published_at", "cover", "writer.name", "topics.name"], "filter": {"slug": {"_eq": "{{ $input.slug }}"}}, "limit": 1}
+      },
+      "response": {"data": "{{ $output.items.0 }}"},
+      "rate_limit": {"per_minute": 120, "by": "ip"},
+      "cache_seconds": 60,
+      "description": {"ar": "مقال منشور بمعرّفه في الرابط.", "en": "A published article by slug."}
+    }
+  ],
+  "dashboards": {
+    "content": [
+      {"kind": "metric", "title": {"ar": "المقالات", "en": "Articles"}, "query": {"collection": "articles", "aggregate": "count"}, "x": 0, "y": 0, "w": 4, "h": 2},
+      {"kind": "pie", "title": {"ar": "حسب الحالة", "en": "By status"}, "query": {"collection": "articles", "aggregate": "count", "group_by": "status"}, "x": 4, "y": 0, "w": 8, "h": 4}
+    ]
+  }
+}

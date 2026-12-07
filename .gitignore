@@ -1,0 +1,19 @@
+/target
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+majan.toml
+# The profile name before the rename to Majan.
+asas.toml
+*.log
+.DS_Store
+apps/server/storage/app/*
+!apps/server/storage/app/.gitignore
+*.tsbuildinfo
+
+# Transfer packages (contain secrets and data, never commit)
+/transfer/
+/script-guest/target
+

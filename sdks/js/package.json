@@ -1,0 +1,29 @@
+{
+  "name": "@majan/sdk",
+  "version": "0.1.0",
+  "description": "Typed client for the Majan API: items, filters, translations, auth (password, phone OTP, tokens), files and custom endpoints.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && tsc -p test/tsconfig.json && node --test test/*.test.js"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Majan — copper sails and emerald hull</title>
+  <path fill="#d9955b" d="M8 10 30 28V41L18 31V44H8Z"/>
+  <path fill="#b87333" d="M34 28 56 10V44H46V31L34 41Z"/>
+  <path fill="#2f7f6a" d="M8 48H56L48 56H16Z"/>
+</svg>

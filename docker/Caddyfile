@@ -1,0 +1,89 @@
+# Serves the admin SPA (/) and the app panel (/app/) and proxies the API, so
+# the browser talks to one origin.
+#
+# MAJAN_SITE_ADDRESS picks the address: ":8080" (default, plain HTTP behind
+# your own TLS) or a domain such as "majan.example.com", for which Caddy gets
+# and renews a certificate itself (publish ports 80 and 443 and keep /data).
+{
+	admin off
+	# Certificates for tenant custom domains are issued on first visit, but
+	# only for domains the server confirms belong to an active tenant.
+	on_demand_tls {
+		ask http://{$MAJAN_UPSTREAM_HOST:server}:{$MAJAN_UPSTREAM_PORT:8000}/internal/tls-ask
+	}
+	# No trusted_proxies: Caddy drops a client's X-Forwarded-For and sends
+	# the caller's address. Behind a load balancer of your own, add
+	# `servers { trusted_proxies static <its addresses> }` here.
+}
+
+(majan) {
+	root * /srv
+	encode zstd gzip
+
+	request_body {
+		max_size 50MB
+	}
+
+	# Deferred, so these also apply to what the server sends.
+	header {
+		defer
+		-Server
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# Kept when the server sends a stricter policy of its own.
+		?Content-Security-Policy "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; frame-src 'self' http: https:; frame-ancestors 'none'; base-uri 'self'"
+	}
+
+	# API, WebSockets (upgrade is automatic, no read timeout), the panel
+	# assistant (long model calls), probes, OAuth discovery for MCP clients
+	# and local disks. /metrics is not proxied: scrape the server directly.
+	@api path /api/* /up /health /ready /.well-known/oauth-* /.well-known/openid-configuration /storage/* /files/*
+	handle @api {
+		header /files/* >Cache-Control "private, no-store"
+		reverse_proxy {
+			# Re-resolve the server through Docker's DNS, so a restarted
+			# container (new IP) is reached without restarting Caddy.
+			dynamic a {
+				name {$MAJAN_UPSTREAM_HOST:server}
+				port {$MAJAN_UPSTREAM_PORT:8000}
+				refresh 10s
+			}
+		}
+	}
+
+	handle /assets/* {
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+
+	# The app panel (a second front end for app users) lives under /app/.
+	redir /app /app/ 301
+	handle /app/assets/* {
+		header Cache-Control "public, max-age=31536000, immutable"
+		file_server
+	}
+	handle /app/* {
+		try_files {path} /app/index.html
+		file_server
+	}
+
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+{$MAJAN_SITE_ADDRESS::8080} {
+	import majan
+}
+
+# Tenant custom domains over HTTPS (port 443 published). Any other name gets
+# no certificate, and the server refuses hosts it does not know.
+https:// {
+	tls {
+		on_demand
+	}
+	import majan
+}

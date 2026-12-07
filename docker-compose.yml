@@ -1,0 +1,107 @@
+# Majan: local / self-hosted stack.
+#   cp .env.example .env   # then set APP_KEY and MAJAN_ADMIN_PASSWORD
+#   docker compose up -d --build
+# Panel: http://localhost:8080   API: http://localhost:8080/api/v1
+name: majan
+
+x-server-env: &server-env
+  env_file: .env
+  environment:
+    DATABASE_URL: postgres://${DB_USER:-majan}:${DB_PASSWORD:-majan}@postgres:5432/${DB_NAME:-majan}
+    REDIS_URL: redis://redis:6379
+    # The profile mounted below; wins over a legacy ASAS_PROFILE in .env.
+    MAJAN_PROFILE: majan.toml
+    # The panel's Caddy (and Docker's port forwarding) call the server from
+    # private addresses; trust their X-Forwarded-For so each client keeps its
+    # own address for throttles, IP rules and the audit log.
+    MAJAN_TRUSTED_PROXIES: ${MAJAN_TRUSTED_PROXIES:-${ASAS_TRUSTED_PROXIES:-172.16.0.0/12,192.168.0.0/16,10.0.0.0/8}}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: ${DB_USER:-majan}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-majan}
+      POSTGRES_DB: ${DB_NAME:-majan}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-majan} -d ${DB_NAME:-majan}"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+    restart: unless-stopped
+
+  # One-shot: migrations + first admin. Runs before the server, never concurrently.
+  migrate:
+    build: { context: ., dockerfile: docker/server.Dockerfile }
+    image: majan/server:local
+    <<: *server-env
+    command: ["migrate", "--force"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  seed:
+    image: majan/server:local
+    <<: *server-env
+    command: ["db:seed", "--force"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    restart: "no"
+
+  server:
+    image: majan/server:local
+    <<: *server-env
+    depends_on:
+      seed: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    volumes:
+      - ./majan.toml:/app/majan.toml:ro
+      - uploads:/app/storage/app
+      - backups:/app/storage/backups
+    ports: ["127.0.0.1:8000:8000"]
+    restart: unless-stopped
+
+  # Runs every minute: scheduled flows, delayed steps, recovery of interrupted runs,
+  # and the daily database backup when MAJAN_BACKUP_AT is set.
+  scheduler:
+    image: majan/server:local
+    <<: *server-env
+    command: ["schedule:work"]
+    depends_on:
+      server: { condition: service_healthy }
+    volumes:
+      - ./majan.toml:/app/majan.toml:ro
+      - backups:/app/storage/backups
+    healthcheck:
+      disable: true
+    restart: unless-stopped
+
+  admin:
+    build: { context: ., dockerfile: docker/admin.Dockerfile }
+    image: majan/admin:local
+    depends_on:
+      server: { condition: service_healthy }
+    environment:
+      # ":8080" serves plain HTTP. A domain (majan.example.com) makes Caddy
+      # get and renew its certificate: then publish "80:80" and "443:443".
+      MAJAN_SITE_ADDRESS: ${MAJAN_SITE_ADDRESS:-:8080}
+    ports: ["8080:8080"]
+    volumes:
+      - caddy_data:/data
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:
+  uploads:
+  backups:
+  caddy_data:

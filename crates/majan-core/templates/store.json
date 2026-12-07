@@ -1,0 +1,186 @@
+{
+  "format": 1,
+  "id": "store",
+  "version": "1.0.0",
+  "name": {"ar": "متجر إلكتروني", "en": "Online store"},
+  "description": {
+    "ar": "تصنيفات ومنتجات وطلبات وبنود طلبات، مع ضريبة القيمة المضافة تُحسب تلقائياً لكل بند، وتنبيه للمشرفين عند كل طلب جديد، وواجهة لكتالوج المنتجات، ولوحة مؤشرات للطلبات.",
+    "en": "Categories, products, orders and order lines. VAT is computed for each line, admins are notified of new orders, a catalog endpoint lists products, and a dashboard tracks orders."
+  },
+  "requires": {"features": ["app_auth", "files"], "locales": ["ar"]},
+  "collections": [
+    {
+      "name": "categories",
+      "labels": {"ar": "التصنيفات", "en": "Categories"},
+      "icon": "folder",
+      "fields": [
+        {"name": "name", "type": "string", "nullable": true, "translations": {"required": ["ar"]}, "meta": {"interface": "input", "labels": {"ar": "الاسم", "en": "Name"}, "sort": 1}},
+        {"name": "slug", "type": "string", "unique": true, "rules": {"pattern": "[a-z0-9-]+"}, "meta": {"interface": "slug", "labels": {"ar": "المعرّف في الرابط", "en": "Slug"}, "sort": 2}}
+      ]
+    },
+    {
+      "name": "products",
+      "labels": {"ar": "المنتجات", "en": "Products"},
+      "icon": "package",
+      "fields": [
+        {"name": "name", "type": "string", "nullable": true, "translations": {"required": ["ar"]}, "meta": {"interface": "input", "labels": {"ar": "الاسم", "en": "Name"}, "sort": 1}},
+        {"name": "description", "type": "text", "nullable": true, "translations": {"required": []}, "meta": {"interface": "textarea", "labels": {"ar": "الوصف", "en": "Description"}, "sort": 2}},
+        {"name": "price", "type": "decimal", "rules": {"min": 0}, "meta": {"interface": "input", "labels": {"ar": "السعر", "en": "Price"}, "sort": 3}},
+        {"name": "stock", "type": "integer", "default": 0, "rules": {"min": 0}, "meta": {"interface": "input", "labels": {"ar": "المخزون", "en": "Stock"}, "sort": 4}},
+        {"name": "status", "type": "string", "default": "draft", "rules": {"choices": ["draft", "published", "archived"]}, "meta": {"interface": "select", "labels": {"ar": "الحالة", "en": "Status"}, "sort": 5}},
+        {
+          "name": "category",
+          "type": "big_integer",
+          "nullable": true,
+          "relation": {"kind": "m2o", "collection": "categories", "on_delete": "set_null", "reverse": "products"},
+          "meta": {"interface": "m2o", "labels": {"ar": "التصنيف", "en": "Category"}, "sort": 6}
+        },
+        {"name": "image", "type": "big_integer", "nullable": true, "relation": {"kind": "m2o", "collection": "majan_files", "on_delete": "set_null"}, "meta": {"interface": "image", "labels": {"ar": "الصورة", "en": "Image"}, "sort": 7}}
+      ]
+    },
+    {
+      "name": "orders",
+      "labels": {"ar": "الطلبات", "en": "Orders"},
+      "icon": "shopping-cart",
+      "fields": [
+        {"name": "customer_id", "type": "big_integer", "nullable": true, "meta": {"interface": "input", "labels": {"ar": "العميل", "en": "Customer"}, "sort": 1}},
+        {"name": "status", "type": "string", "default": "pending", "rules": {"choices": ["pending", "paid", "shipped", "cancelled"]}, "meta": {"interface": "select", "labels": {"ar": "الحالة", "en": "Status"}, "sort": 2}},
+        {"name": "phone", "type": "string", "nullable": true, "meta": {"interface": "input", "labels": {"ar": "الجوال", "en": "Phone"}, "sort": 3}},
+        {"name": "notes", "type": "text", "nullable": true, "meta": {"interface": "textarea", "labels": {"ar": "ملاحظات", "en": "Notes"}, "sort": 4}}
+      ]
+    },
+    {
+      "name": "order_items",
+      "labels": {"ar": "بنود الطلبات", "en": "Order lines"},
+      "icon": "list",
+      "fields": [
+        {"name": "order_id", "type": "big_integer", "relation": {"kind": "m2o", "collection": "orders", "on_delete": "cascade", "reverse": "items"}, "meta": {"interface": "m2o", "labels": {"ar": "الطلب", "en": "Order"}, "sort": 1}},
+        {"name": "product", "type": "big_integer", "relation": {"kind": "m2o", "collection": "products", "on_delete": "restrict"}, "meta": {"interface": "m2o", "labels": {"ar": "المنتج", "en": "Product"}, "sort": 2}},
+        {"name": "quantity", "type": "integer", "rules": {"min": 1}, "meta": {"interface": "input", "labels": {"ar": "الكمية", "en": "Quantity"}, "sort": 3}},
+        {"name": "unit_price", "type": "decimal", "rules": {"min": 0}, "meta": {"interface": "input", "labels": {"ar": "سعر الوحدة", "en": "Unit price"}, "sort": 4}},
+        {"name": "subtotal", "type": "decimal", "nullable": true, "meta": {"interface": "input", "labels": {"ar": "المجموع قبل الضريبة", "en": "Subtotal"}, "sort": 5}},
+        {"name": "vat", "type": "decimal", "nullable": true, "meta": {"interface": "input", "labels": {"ar": "الضريبة", "en": "VAT"}, "sort": 6}},
+        {"name": "total", "type": "decimal", "nullable": true, "meta": {"interface": "input", "labels": {"ar": "الإجمالي", "en": "Total"}, "sort": 7}}
+      ]
+    }
+  ],
+  "roles": [{"scope": "panel", "name": "store_manager"}],
+  "policies": [
+    {
+      "id": "store_catalog",
+      "name": "Store catalog (everyone)",
+      "roles": [{"scope": "app", "name": "public"}, {"scope": "app", "name": "customer"}],
+      "rules": [
+        {"collection": "categories", "action": "read"},
+        {"collection": "products", "action": "read", "fields": ["id", "name", "description", "price", "stock", "category", "image"], "filter": {"status": {"_eq": "published"}}}
+      ]
+    },
+    {
+      "id": "store_customer",
+      "name": "Store customers: own orders",
+      "roles": [{"scope": "app", "name": "customer"}],
+      "rules": [
+        {"collection": "orders", "action": "create", "fields": ["phone", "notes"], "presets": {"customer_id": "$CURRENT_USER"}},
+        {"collection": "orders", "action": "read", "filter": {"customer_id": {"_eq": "$CURRENT_USER"}}},
+        {"collection": "order_items", "action": "create", "fields": ["order_id", "product", "quantity", "unit_price", "subtotal", "vat", "total"]},
+        {"collection": "order_items", "action": "read", "filter": {"order_id": {"customer_id": {"_eq": "$CURRENT_USER"}}}}
+      ]
+    },
+    {
+      "id": "store_manager",
+      "name": "Store managers",
+      "panel_access": true,
+      "roles": [{"scope": "panel", "name": "store_manager"}],
+      "rules": [
+        {"collection": "categories", "action": "create"},
+        {"collection": "categories", "action": "read"},
+        {"collection": "categories", "action": "update"},
+        {"collection": "categories", "action": "delete"},
+        {"collection": "products", "action": "create"},
+        {"collection": "products", "action": "read"},
+        {"collection": "products", "action": "update"},
+        {"collection": "products", "action": "delete"},
+        {"collection": "orders", "action": "read"},
+        {"collection": "orders", "action": "update", "fields": ["status", "notes"]},
+        {"collection": "order_items", "action": "read"},
+        {"collection": "majan_files", "action": "create"},
+        {"collection": "majan_files", "action": "read"},
+        {"collection": "majan_files", "action": "update"}
+      ]
+    }
+  ],
+  "plugins": [
+    {
+      "format": 1,
+      "id": "store_tools",
+      "version": "1.0.0",
+      "name": {"ar": "أدوات المتجر", "en": "Store tools"},
+      "description": {"ar": "حساب ضريبة القيمة المضافة لبنود الطلب.", "en": "VAT for order lines."},
+      "operations": {
+        "line_total": {
+          "label": {"ar": "إجمالي البند مع الضريبة", "en": "Line total with VAT"},
+          "input": {"quantity": {"type": "integer", "required": true, "min": 1}, "unit_price": {"type": "number", "required": true, "min": 0}, "vat_rate": {"type": "number", "default": 0.15, "min": 0, "max": 1}},
+          "source": "const round = (n) => Math.round(n * 100) / 100;\nconst subtotal = round(input.quantity * input.unit_price);\nconst vat = round(subtotal * input.vat_rate);\nreturn { subtotal, vat, total: round(subtotal + vat) };"
+        }
+      }
+    }
+  ],
+  "flows": [
+    {
+      "id": "store_line_totals",
+      "name": "Order lines: check the order and product, compute VAT and totals",
+      "trigger": {"type": "event", "collections": ["order_items"], "actions": ["create"], "blocking": true},
+      "start": "owner",
+      "nodes": {
+        "owner": {"op": "read_items", "collection": "orders", "query": {"filter": {"id": {"_eq": "{{ $trigger.payload.order_id }}"}}, "fields": ["id"], "limit": 1}, "next": {"success": "own"}},
+        "own": {"op": "condition", "filter": {"owner": {"_some": {"id": {"_nnull": true}}}}, "next": {"success": "item", "failure": "deny"}},
+        "item": {"op": "read_items", "collection": "products", "query": {"filter": {"id": {"_eq": "{{ $trigger.payload.product }}"}}, "fields": ["id", "price"], "limit": 1}, "next": {"success": "listed"}},
+        "listed": {"op": "condition", "filter": {"item": {"_some": {"price": {"_nnull": true}}}}, "next": {"success": "calc", "failure": "no_product"}},
+        "deny": {"op": "throw", "message": "unknown order", "status": 404},
+        "no_product": {"op": "throw", "message": "unknown product", "status": 422},
+        "calc": {"op": "plugin", "plugin": "store_tools", "operation": "line_total", "input": {"quantity": "{{ $trigger.payload.quantity }}", "unit_price": "{{ item.0.price }}"}, "next": {"success": "apply"}},
+        "apply": {
+          "op": "set_variable",
+          "name": "payload",
+          "value": {
+            "product": "{{ $trigger.payload.product }}",
+            "quantity": "{{ $trigger.payload.quantity }}",
+            "unit_price": "{{ item.0.price }}",
+            "subtotal": "{{ calc.subtotal }}",
+            "vat": "{{ calc.vat }}",
+            "total": "{{ calc.total }}",
+            "order_id": "{{ $trigger.payload.order_id }}"
+          }
+        }
+      }
+    },
+    {
+      "id": "store_new_order",
+      "name": "New order: notify admins",
+      "trigger": {"type": "event", "collections": ["orders"], "actions": ["create"]},
+      "start": "notify",
+      "nodes": {"notify": {"op": "notify", "admins": "super", "title": "طلب جديد / New order", "message": "طلب رقم {{ $trigger.key }} / Order #{{ $trigger.key }}", "link": "/content/orders"}}
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "store_catalog",
+      "method": "GET",
+      "path": "/store/catalog",
+      "auth": {"type": "public"},
+      "input": {"limit": {"type": "integer", "default": 20, "min": 1, "max": 100}},
+      "handler": {"type": "query", "collection": "products", "query": {"fields": ["id", "name", "price", "stock", "category", "image"], "sort": ["-id"], "limit": "{{ $input.limit }}"}},
+      "rate_limit": {"per_minute": 120, "by": "ip"},
+      "cache_seconds": 30,
+      "description": {"ar": "كتالوج المنتجات المنشورة.", "en": "Published products."}
+    }
+  ],
+  "dashboards": {
+    "store": [
+      {"kind": "metric", "title": {"ar": "عدد الطلبات", "en": "Orders"}, "query": {"collection": "orders", "aggregate": "count"}, "x": 0, "y": 0, "w": 3, "h": 2},
+      {"kind": "metric", "title": {"ar": "المبيعات", "en": "Sales"}, "query": {"collection": "order_items", "aggregate": "sum", "field": "total"}, "x": 3, "y": 0, "w": 3, "h": 2},
+      {"kind": "pie", "title": {"ar": "الطلبات حسب الحالة", "en": "Orders by status"}, "query": {"collection": "orders", "aggregate": "count", "group_by": "status"}, "x": 6, "y": 0, "w": 6, "h": 4},
+      {"kind": "line", "title": {"ar": "الطلبات يومياً", "en": "Orders per day"}, "query": {"collection": "orders", "aggregate": "count", "time_bucket": "day"}, "x": 0, "y": 2, "w": 6, "h": 4}
+    ]
+  }
+}

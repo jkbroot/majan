@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">Majan app icon</title>
+  <rect width="512" height="512" rx="112" fill="#1c1917"/>
+  <g transform="translate(48 48) scale(6.5)">
+  <path fill="#d9955b" d="M8 10 30 28V41L18 31V44H8Z"/>
+  <path fill="#b87333" d="M34 28 56 10V44H46V31L34 41Z"/>
+  <path fill="#2f7f6a" d="M8 48H56L48 56H16Z"/>
+  </g>
+</svg>

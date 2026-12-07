@@ -1,0 +1,183 @@
+@import 'tailwindcss';
+/* Two entries share this sheet (the admin, and the app panel built from
+   admin/panel), so both scan both trees for classes. */
+@source './';
+@source '../panel/src';
+@import '@fontsource-variable/inter';
+@import '@fontsource/ibm-plex-sans-arabic/400.css';
+@import '@fontsource/ibm-plex-sans-arabic/500.css';
+@import '@fontsource/ibm-plex-sans-arabic/600.css';
+@import '@fontsource/ibm-plex-sans-arabic/700.css';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Design tokens. Components only use these, never raw colors,
+   so a theme is just a different set of values. */
+:root {
+  /* Majan identity: emerald on warm stone neutrals (not the cool
+     blue-grey and violet most admin panels share). */
+  --background: oklch(0.982 0.004 85);
+  --foreground: oklch(0.24 0.015 70);
+  --card: oklch(0.997 0.002 85);
+  --card-foreground: var(--foreground);
+  --muted: oklch(0.955 0.006 85);
+  --muted-foreground: oklch(0.5 0.016 70);
+  --border: oklch(0.905 0.008 80);
+  --input: oklch(0.88 0.01 80);
+  --primary: oklch(0.5 0.105 168);
+  --primary-foreground: oklch(0.99 0.005 168);
+  --accent: oklch(0.945 0.03 168);
+  --accent-foreground: oklch(0.38 0.085 168);
+  --success: oklch(0.62 0.15 145);
+  --warning: oklch(0.76 0.14 72);
+  --danger: oklch(0.57 0.2 28);
+  --ring: oklch(0.5 0.105 168 / 0.35);
+  --sidebar: oklch(0.968 0.006 85);
+  /* Module rail: the same warm surface as the sidebar; the active module
+     is a solid emerald tile. */
+  --rail: oklch(0.935 0.008 82);
+  --rail-foreground: oklch(0.36 0.015 70);
+  --rail-hover: oklch(0.36 0.015 70 / 0.08);
+  --rail-active: var(--primary);
+  --rail-active-foreground: var(--primary-foreground);
+  --chart-1: oklch(0.55 0.11 168);
+  --chart-2: oklch(0.62 0.12 230);
+  --chart-3: oklch(0.74 0.14 75);
+  --chart-4: oklch(0.6 0.17 15);
+  --chart-5: oklch(0.58 0.12 300);
+  --radius: 0.75rem;
+}
+
+.dark {
+  --background: oklch(0.175 0.006 70);
+  --foreground: oklch(0.94 0.006 85);
+  --card: oklch(0.215 0.007 70);
+  --card-foreground: var(--foreground);
+  --muted: oklch(0.25 0.008 70);
+  --muted-foreground: oklch(0.7 0.012 80);
+  --border: oklch(0.3 0.008 70);
+  --input: oklch(0.34 0.01 70);
+  --primary: oklch(0.72 0.12 168);
+  --primary-foreground: oklch(0.17 0.02 168);
+  --accent: oklch(0.29 0.045 168);
+  --accent-foreground: oklch(0.86 0.07 168);
+  --ring: oklch(0.72 0.12 168 / 0.45);
+  --sidebar: oklch(0.195 0.006 70);
+  --rail: oklch(0.145 0.005 70);
+  --rail-foreground: oklch(0.82 0.01 80);
+  --rail-hover: oklch(1 0 0 / 0.06);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-rail: var(--rail);
+  --color-rail-foreground: var(--rail-foreground);
+  --color-rail-active: var(--rail-active);
+  --color-rail-active-foreground: var(--rail-active-foreground);
+  --color-rail-hover: var(--rail-hover);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: 'Inter Variable', 'IBM Plex Sans Arabic', ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+  }
+  html {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  html[lang='ar'] {
+    --font-sans: 'IBM Plex Sans Arabic', 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  }
+  body {
+    @apply bg-background text-foreground font-sans;
+  }
+  :focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px var(--ring);
+  }
+}
+
+/* React Flow follows the panel theme through the design tokens. */
+.majan-flow .react-flow {
+  --xy-background-color: var(--background);
+  --xy-background-pattern-color: var(--border);
+  --xy-edge-label-background-color: var(--card);
+  --xy-edge-label-color: var(--foreground);
+  --xy-controls-button-background-color: var(--card);
+  --xy-controls-button-background-color-hover: var(--muted);
+  --xy-controls-button-color: var(--foreground);
+  --xy-controls-button-border-color: var(--border);
+}
+
+/* Rich text: each block takes its direction from its own text. */
+.rt-content {
+  font-size: 0.9375rem;
+  line-height: 1.75;
+}
+.rt-content :where(p, h2, h3, h4, li, blockquote) {
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+.rt-content > * + * {
+  margin-top: 0.6em;
+}
+.rt-content h2 { font-size: 1.35em; font-weight: 650; line-height: 1.35; }
+.rt-content h3 { font-size: 1.15em; font-weight: 650; line-height: 1.4; }
+.rt-content h4 { font-weight: 650; }
+.rt-content ul { list-style: disc; padding-inline-start: 1.5em; }
+.rt-content ol { list-style: decimal; padding-inline-start: 1.5em; }
+.rt-content li > p { margin: 0; }
+.rt-content blockquote {
+  border-inline-start: 3px solid var(--primary);
+  padding-inline-start: 0.9em;
+  color: var(--muted-foreground);
+}
+.rt-content code {
+  border-radius: 0.25rem;
+  background: var(--muted);
+  padding: 0.05em 0.3em;
+  font-family: ui-monospace, monospace;
+  font-size: 0.88em;
+}
+.rt-content pre {
+  direction: ltr;
+  overflow-x: auto;
+  border-radius: 0.5rem;
+  background: var(--muted);
+  padding: 0.7em 0.9em;
+  font-family: ui-monospace, monospace;
+  font-size: 0.85em;
+}
+.rt-content pre code { background: none; padding: 0; }
+.rt-content a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
+.rt-content hr { border-top: 1px solid var(--border); margin-block: 1em; }
+.rt-content img { max-width: 100%; height: auto; border-radius: 0.5rem; }
+.rt-content img.ProseMirror-selectednode { outline: 2px solid var(--primary); }
+.rt-content p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: inline-start;
+  height: 0;
+  pointer-events: none;
+  color: var(--muted-foreground);
+}

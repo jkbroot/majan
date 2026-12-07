@@ -1,0 +1,65 @@
+# Install profile. Written by the setup wizard; edit and restart to change.
+project_name = "Majan"
+
+# single | shared_database | schema_per_tenant
+# shared_database: every collection gets tenant_id + PostgreSQL Row-Level
+# Security; tenants are managed in the panel (Tenants). Choose before you
+# create data, or use "Adopt existing data" to convert an install.
+# schema_per_tenant: each tenant's collection tables live in their own
+# PostgreSQL schema (majan_tenant_<id>), still with tenant_id and RLS; users,
+# files and keys stay shared as in shared_database. Choose it for a new
+# install: existing collection tables in `public` are not moved.
+tenancy = "single"
+# header (X-Tenant: acme) | subdomain (acme.example.com, needs base_domain)
+tenant_resolution = "header"
+# base_domain = "example.com"
+
+locales = ["ar", "en"]
+default_locale = "ar"
+
+# app_auth | files | realtime | flows | dashboards | audit | mcp
+features = ["app_auth", "files", "flows", "dashboards", "audit"]
+
+# Optional: accept tokens issued by another system for app users.
+# [external_jwt]
+# issuer = "https://your-laravel-app.test"
+# audience = "majan"
+# secret_env = "MAJAN_JWT_SECRET"        # HS256 shared secret, or:
+# jwks_url = "https://idp.example.com/.well-known/jwks.json"
+# role_claim = "majan_role"              # optional; only allowed_roles are honoured
+# allowed_roles = ["customer", "vip"]
+# tenant_claim = "tenant"               # required with tenancy: the tenant slug the token is for
+
+# Optional: app sign-in with OpenID Connect providers (Google, Microsoft,
+# Keycloak, Azure AD, national identity gateways) or GitHub. Repeat the block
+# per provider. The provider's callback is
+# {APP_URL}/api/v1/auth/oauth/{id}/callback; register exactly that URL there.
+# Apps are sent back only to one of redirect_uris (exact match), with a
+# one-time code they exchange at POST /api/v1/auth/oauth/exchange.
+# [[oauth_providers]]
+# id = "google"                          # never change once users signed in
+# label = "Google"
+# kind = "oidc"                          # oidc | github
+# issuer = "https://accounts.google.com"
+# client_id = "1234.apps.googleusercontent.com"
+# client_secret_env = "MAJAN_OAUTH_GOOGLE_SECRET"   # the secret itself stays in the environment
+# scopes = ["openid", "email", "profile"]
+# redirect_uris = ["https://app.example.com/auth/callback", "myapp://auth"]
+# auto_create = true                     # create an account on first sign-in
+# default_role = "customer"
+# panel = true                           # also offer it on the admin panel's sign-in page
+# panel_link_email = false               # first panel sign-in links by verified email (OIDC only)
+#
+# Panel sign-in: admins link a provider from their account page, then sign in
+# with it; with panel_link_email the first sign-in links an admin whose
+# address the provider reports as verified. A panel-only provider (panel =
+# true) may leave redirect_uris empty. Panel access and the second factor
+# still apply.
+
+# Passkeys (WebAuthn) for app users: register at /api/v1/auth/passkeys/register
+# (signed in), sign in at /api/v1/auth/passkeys/login. rp_id is your app's
+# domain (or a parent of it); origins are the exact web origins of your app.
+# [passkeys]
+# rp_id = "example.com"
+# rp_name = "Example"
+# origins = ["https://app.example.com"]

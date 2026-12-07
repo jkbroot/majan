@@ -1,0 +1,58 @@
+name: ci
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test -p majan-core
+
+  server:
+    runs-on: ubuntu-latest
+    container: rust:1.100
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_PASSWORD: postgres }
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/majan_test
+      APP_ENV: testing
+      # cargo test runs from apps/server; use the example install profile.
+      MAJAN_PROFILE: ../../majan.example.toml
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo check -p majan-server --all-targets
+      - run: cargo test -p majan-server
+
+  admin:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm --prefix admin ci && npm --prefix admin run build
+
+  laravel-sdk:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: sdks/laravel } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: '8.4' }
+      - run: composer install --no-progress
+      - run: vendor/bin/phpunit
+
+  js-sdk:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: sdks/js } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install && npm test
