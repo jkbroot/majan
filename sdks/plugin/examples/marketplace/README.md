@@ -21,7 +21,8 @@ Run from this folder (the private key lived outside the repository the whole tim
 npx majan-plugin keygen --out /somewhere/private      # prints the public key
 (cd ../panel-demo && npx majan-plugin build --out ../marketplace/panel_demo-1.0.0.json)
 npx majan-plugin index add panel_demo-1.0.0.json \
-  --url https://plugins.example.com/panel_demo-1.0.0.json --meta meta.json
+  --url https://raw.githubusercontent.com/jkbroot/majan/main/sdks/plugin/examples/marketplace/panel_demo-1.0.0.json \
+  --meta meta.json
 npx majan-plugin index sign --key /somewhere/private/marketplace.key   # also moves updated_at forward
 ```
 
@@ -43,5 +44,12 @@ MAJAN_MARKETPLACE_INDEX=https://plugins.example.com/index.json
 MAJAN_MARKETPLACE_KEY=<the public key keygen printed>
 ```
 
-The URLs in this sample point at `plugins.example.com`, which serves nothing; it is here to read and to test against.
+The sample's artifact URL points at this folder on GitHub, so a test server can install from it end to end:
+
+```bash
+MAJAN_MARKETPLACE_INDEX=https://raw.githubusercontent.com/jkbroot/majan/main/sdks/plugin/examples/marketplace/index.json
+MAJAN_MARKETPLACE_KEY=$(cat marketplace.pub)
+```
+
+Use it only to try the marketplace: its key cannot sign anything new.
 The full guide is in Arabic in [`docs/marketplace.ar.md`](../../../../docs/marketplace.ar.md).

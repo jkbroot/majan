@@ -1,7 +1,7 @@
 {
   "format": 1,
   "name": "Majan plugins",
-  "updated_at": "2026-12-07T09:27:51Z",
+  "updated_at": "2026-12-07T10:13:56Z",
   "plugins": [
     {
       "id": "panel_demo",
@@ -23,10 +23,10 @@
       "versions": [
         {
           "version": "1.0.0",
-          "url": "https://plugins.example.com/panel_demo-1.0.0.json",
+          "url": "https://raw.githubusercontent.com/jkbroot/majan/main/sdks/plugin/examples/marketplace/panel_demo-1.0.0.json",
           "sha256": "df0e88477d7cd0e167572795b5b0736426b2770f66563662e2d61489f47afd53",
           "size": 23035,
-          "published_at": "2026-12-07T09:27:51Z"
+          "published_at": "2026-12-07T10:13:54Z"
         }
       ]
     }
