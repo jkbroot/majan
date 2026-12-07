@@ -1,6 +1,6 @@
 //! Tenants of a multi-tenant install (platform super admins only).
 use majan_core::ddl::Planner;
-use majan_core::ports::{AuditEntry, AuditLog, SchemaRepository};
+use majan_core::ports::{AuditEntry, SchemaRepository};
 use laravel::http::UploadedFile;
 use laravel::prelude::*;
 use serde_json::{Value, json};
@@ -175,9 +175,19 @@ async fn audit_as(engine: &Engine, admin: &Admin, ip: Option<String>, tenant: i6
         ip,
         payload: Some(payload),
     };
-    if let Err(e) = engine.record(entry).await {
+    // Stamped with the tenant it is about, so its admin sees it.
+    if let Err(e) = crate::services::engine::record_in(engine.pool(), entry, Some(tenant)).await {
         tracing::error!(error = %e, "audit log write failed");
     }
+}
+
+/// Branding is set by platform admins for any tenant, and by a tenant admin
+/// for their own tenant only.
+fn may_brand(admin: &Admin, id: i64) -> laravel::Result<()> {
+    if require_platform(admin).is_ok() || (admin.super_admin && tenancy::shared() && admin.tenant_id == Some(id)) {
+        return Ok(());
+    }
+    Err(laravel::abort_with(403, "only platform admins or this tenant's admins can change its branding"))
 }
 
 /// `PUT /admin/tenants/{id}/branding` `{name, color}` (`null` clears one).
@@ -187,7 +197,7 @@ pub async fn branding(
     Params(id): Params<i64>,
     request: Request,
 ) -> laravel::Result<StatusCode> {
-    require_platform(&admin)?;
+    may_brand(&admin, id)?;
     let raw: Value = request.json()?;
     let Some(body) = raw.as_object() else {
         laravel::abort!(422, "send an object")
@@ -238,7 +248,7 @@ pub async fn logo_store(
     Params(id): Params<i64>,
     Valid(form): Valid<LogoUpload>,
 ) -> laravel::Result<Json<Value>> {
-    require_platform(&admin)?;
+    may_brand(&admin, id)?;
     if form.file.size() > majan_core::branding::MAX_LOGO_BYTES as u64 {
         laravel::abort!(422, "the logo must be at most 256 KiB");
     }
@@ -262,7 +272,7 @@ pub async fn logo_destroy(
     Params(id): Params<i64>,
     request: Request,
 ) -> laravel::Result<StatusCode> {
-    require_platform(&admin)?;
+    may_brand(&admin, id)?;
     crate::services::branding::set_logo(&engine, id, None).await?.or_abort(404)?;
     audit(
         &engine,
@@ -276,13 +286,32 @@ pub async fn logo_destroy(
 }
 
 /// `GET /admin/branding`: the branding of the tenant the admin works in.
-pub async fn current(
-    Authenticated(_admin): Authenticated<Admin>,
-    engine: Inject<Engine>,
-) -> laravel::Result<Json<Value>> {
-    Ok(Json(
-        json!({ "data": crate::services::branding::of(&engine, tenancy::current_tenant()).await? }),
-    ))
+/// `editable` (the raw fields) is added for an admin who may change it.
+pub async fn current(Authenticated(admin): Authenticated<Admin>, engine: Inject<Engine>) -> laravel::Result<Json<Value>> {
+    let tenant = tenancy::current_tenant();
+    let editable = match tenant {
+        Some(id) if may_brand(&admin, id).is_ok() => sqlx::query(
+            "SELECT id, name, brand_name, brand_color, logo_key FROM majan_tenants WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(engine.pool())
+        .await
+        .map_err(|e| laravel::Error::msg(e.to_string()))?
+        .map(|r| {
+            json!({
+                "id": r.try_get::<i64, _>("id").unwrap_or(id),
+                "name": r.try_get::<String, _>("name").unwrap_or_default(),
+                "brand_name": r.try_get::<Option<String>, _>("brand_name").ok().flatten(),
+                "brand_color": r.try_get::<Option<String>, _>("brand_color").ok().flatten(),
+                "logo": r.try_get::<Option<String>, _>("logo_key").ok().flatten().map(|k| format!("/api/v1/branding/logo/{}", k.trim())),
+            })
+        }),
+        _ => None,
+    };
+    Ok(Json(json!({
+        "data": crate::services::branding::of(&engine, tenant).await?,
+        "editable": editable,
+    })))
 }
 
 /// `GET /branding/logo/{key}`: a tenant's logo. Public: the sign-in page

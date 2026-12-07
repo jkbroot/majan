@@ -1,4 +1,5 @@
 pub mod access;
+pub mod activity;
 pub mod admin_auth;
 pub mod app_auth;
 pub mod assets;

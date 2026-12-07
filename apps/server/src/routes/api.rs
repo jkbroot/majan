@@ -8,7 +8,7 @@ use laravel::prelude::*;
 
 use crate::http::guards::{AdminTokens, AppTokens};
 use crate::http::handlers::{
-    access, admin_auth, app_auth, assets, assistant, bookmarks, branches, collections, email_auth, endpoints, files,
+    access, activity, admin_auth, app_auth, assets, assistant, bookmarks, branches, collections, email_auth, endpoints, files,
     flows, graphql, insights, items, logs, marketplace, mcp, mcp_oauth, notifications, oauth, oidc, panel_extensions, panels,
     passkeys, plugins, realtime, schema, settings, system, tenants, transfer, translations, uploads, users, ws,
 };
@@ -164,6 +164,7 @@ pub fn routes(route: &mut Router) {
         route.put("/admin/access/roles", access::save_role);
         route.delete("/admin/access/roles/{scope}/{name}", access::delete_role);
         route.get("/admin/users/roles", users::roles);
+        route.get("/admin/activity", activity::index);
         route.get("/admin/users/{kind}", users::index);
         route.post("/admin/users/{kind}", users::store);
         route.patch("/admin/users/{kind}/{id}", users::update);

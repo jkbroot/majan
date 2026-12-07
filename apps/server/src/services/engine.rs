@@ -437,8 +437,15 @@ impl Engine {
 /// Writes an audit row with `ex`: the pool, or a transaction whose work the
 /// row must commit (or roll back) with.
 pub async fn record_with<'e>(ex: impl sqlx::PgExecutor<'e>, e: AuditEntry) -> Result<(), sqlx::Error> {
+    // The tenant the work ran in (request context or background scope).
+    record_in(ex, e, super::tenancy::current_tenant()).await
+}
+
+/// Writes an audit row about `tenant`, for work whose subject belongs to a
+/// tenant other than the request's scope (accounts, branding).
+pub async fn record_in<'e>(ex: impl sqlx::PgExecutor<'e>, e: AuditEntry, tenant: Option<i64>) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO majan_activity (actor, action, collection, item, ip, payload) VALUES ($1, $2, $3, $4, $5, $6)",
+        "INSERT INTO majan_activity (actor, action, collection, item, ip, payload, tenant_id) VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(e.actor)
     .bind(e.action)
@@ -446,6 +453,7 @@ pub async fn record_with<'e>(ex: impl sqlx::PgExecutor<'e>, e: AuditEntry) -> Re
     .bind(e.item)
     .bind(e.ip)
     .bind(e.payload.map(sqlx::types::Json))
+    .bind(tenant)
     .execute(ex)
     .await?;
     Ok(())

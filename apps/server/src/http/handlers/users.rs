@@ -10,12 +10,36 @@ use super::access::require_super;
 use crate::models::Admin;
 use crate::services::access;
 use crate::services::engine::Engine;
-use majan_core::ports::{AuditEntry, AuditLog};
+use majan_core::ports::AuditEntry;
 
-async fn audit(engine: &Engine, entry: AuditEntry) {
-    if let Err(e) = engine.record(entry).await {
+/// Records an account change in the activity log (never a password or hash),
+/// stamped with the account's tenant rather than the request's scope.
+async fn account_audit(engine: &Engine, entry: AuditEntry, tenant: Option<i64>) {
+    if let Err(e) = crate::services::engine::record_in(engine.pool(), entry, tenant).await {
         tracing::error!(error = %e, "audit log write failed");
     }
+}
+
+fn account_entry(admin: &Admin, action: &str, table: &str, id: i64, ip: Option<String>, payload: Option<Value>) -> AuditEntry {
+    AuditEntry {
+        actor: format!("admin:{}", admin.id),
+        action: action.into(),
+        collection: table.into(),
+        item: Some(id),
+        ip,
+        payload,
+    }
+}
+
+/// The tenant an account belongs to (`None` for platform accounts or when gone).
+async fn account_tenant(engine: &Engine, table: &str, id: i64) -> Option<i64> {
+    sqlx::query_scalar::<_, Option<i64>>(AssertSqlSafe(format!("SELECT tenant_id FROM {table} WHERE id = $1")))
+        .bind(id)
+        .fetch_optional(engine.pool())
+        .await
+        .ok()
+        .flatten()
+        .flatten()
 }
 
 fn db(e: sqlx::Error) -> laravel::Error {
@@ -160,6 +184,7 @@ pub async fn store(
     request: Request,
 ) -> laravel::Result<(StatusCode, Json<Value>)> {
     require_super(&admin)?;
+    let request_ip = request.ip().to_string();
     let (table, att, scope, min) = kind(&k)?;
     let min = min.max(password_min(&engine, table).await?);
     let raw: Value = request.json()?;
@@ -229,6 +254,8 @@ pub async fn store(
         .map_err(db)?
     };
     access::set_user_policies(&engine, att, id, &u.policies).await?;
+    let entry = account_entry(&admin, "create", table, id, Some(request_ip), Some(json!({ "role": u.role, "super_admin": u.super_admin })));
+    account_audit(&engine, entry, tenant_id).await;
     Ok((StatusCode::CREATED, Json(json!({ "data": { "id": id } }))))
 }
 
@@ -252,6 +279,7 @@ pub async fn update(
     request: Request,
 ) -> laravel::Result<StatusCode> {
     require_super(&admin)?;
+    let request_ip = request.ip().to_string();
     let (table, att, scope, min) = kind(&k)?;
     let min = min.max(password_min(&engine, table).await?);
     let raw: Value = request.json()?;
@@ -318,6 +346,8 @@ pub async fn update(
     if let Some(keys) = p.policies {
         access::set_user_policies(&engine, att, id, &keys).await?;
     }
+    let entry = account_entry(&admin, "update", table, id, Some(request_ip), Some(json!({ "role": p.role, "active": p.active, "password_changed": password.is_some() })));
+    account_audit(&engine, entry, account_tenant(&engine, table, id).await).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -325,6 +355,7 @@ pub async fn destroy(
     Authenticated(admin): Authenticated<Admin>,
     engine: Inject<Engine>,
     Params((k, id)): Params<(String, i64)>,
+    request: Request,
 ) -> laravel::Result<StatusCode> {
     require_super(&admin)?;
     let (table, att, _, _) = kind(&k)?;
@@ -342,6 +373,7 @@ pub async fn destroy(
     if !visible {
         laravel::abort!(404);
     }
+    let owner = account_tenant(&engine, table, id).await;
     let mut tx = engine.pool().begin().await.map_err(db)?;
     if tenant_admin(&admin) && table == "majan_admins" {
         // Locked for the transaction, so the check holds until the delete.
@@ -358,6 +390,7 @@ pub async fn destroy(
         laravel::abort!(404);
     }
     tx.commit().await.map_err(db)?;
+    account_audit(&engine, account_entry(&admin, "delete", table, id, Some(request.ip().to_string()), None), owner).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -374,18 +407,8 @@ pub async fn export(
     let Some(data) = crate::services::user_data::export(&engine, id, tenant).await? else {
         laravel::abort!(404);
     };
-    audit(
-        &engine,
-        AuditEntry {
-            actor: format!("admin:{}", admin.id),
-            action: "export".into(),
-            collection: "users".into(),
-            item: Some(id),
-            ip: Some(request.ip().to_string()),
-            payload: None,
-        },
-    )
-    .await;
+    let owner = account_tenant(&engine, "users", id).await;
+    account_audit(&engine, account_entry(&admin, "export", "users", id, Some(request.ip().to_string()), None), owner).await;
     let body = serde_json::to_vec_pretty(&data).map_err(|e| laravel::Error::msg(e.to_string()))?;
     Ok((
         [
@@ -411,21 +434,11 @@ pub async fn forget(
 ) -> laravel::Result<StatusCode> {
     require_super(&admin)?;
     let tenant = crate::services::tenancy::current_tenant();
+    let owner = account_tenant(&engine, "users", id).await;
     if !crate::services::user_data::forget(&engine, id, tenant).await? {
         laravel::abort!(404);
     }
-    audit(
-        &engine,
-        AuditEntry {
-            actor: format!("admin:{}", admin.id),
-            action: "forget".into(),
-            collection: "users".into(),
-            item: Some(id),
-            ip: Some(request.ip().to_string()),
-            payload: None,
-        },
-    )
-    .await;
+    account_audit(&engine, account_entry(&admin, "forget", "users", id, Some(request.ip().to_string()), None), owner).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -19,7 +19,8 @@
     "panels": "App panels",
     "logs": "Logs",
     "users": "Users",
-    "sign_in_apps": "Sign-in apps"
+    "sign_in_apps": "Sign-in apps",
+    "workspace": "Workspace"
   },
   "auth": {
     "title": "Sign in",
@@ -2170,5 +2171,42 @@
     "none": "None",
     "access_note": "They act as the signed-in admin, so the admin's own permissions still apply on top.",
     "trust_warning": "Anything an extension can read may leave the browser, so install only extensions you trust."
+  },
+  "workspace": {
+    "branding": "Branding",
+    "activity": "Activity",
+    "saved": "Saved",
+    "no_tenant": "This page is for tenant admins.",
+    "no_activity": "No activity yet.",
+    "when": "When",
+    "who": "Who",
+    "what": "Action",
+    "where": "On",
+    "more": "More",
+    "actor_platform": "Platform administration",
+    "actor_system": "System",
+    "actor_removed": "Deleted account",
+    "actions": {
+      "create": "Created",
+      "update": "Updated",
+      "delete": "Deleted",
+      "branding": "Changed branding",
+      "revert": "Restored a version",
+      "export": "Exported data",
+      "forget": "Forgot the account",
+      "domain": "Domain change",
+      "version_create": "Draft created",
+      "version_save": "Draft saved",
+      "version_promote": "Draft published",
+      "version_delete": "Draft deleted",
+      "comment_update": "Comment edited",
+      "comment_delete": "Comment deleted"
+    },
+    "targets": {
+      "users": "App users",
+      "majan_admins": "Panel users",
+      "majan_files": "Files",
+      "majan_tenants": "Branding"
+    }
   }
 }

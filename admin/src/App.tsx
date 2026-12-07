@@ -27,6 +27,7 @@ import { TenantsPage } from '@/features/tenants/tenants-page'
 import { LogsPage } from '@/features/logs/logs-page'
 import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { UsersPage } from '@/features/users/users-page'
+import { WorkspacePage } from '@/features/workspace/workspace-page'
 import { ConnectPage } from '@/features/mcp/connect-page'
 import { SharedPage } from '@/features/content/shared-page'
 import { useAuth } from '@/providers/auth'
@@ -51,6 +52,7 @@ const router = createBrowserRouter([
       { path: 'library', element: <LibraryPage /> },
       { path: 'account', element: <AccountPage /> },
       { path: 'users', element: <UsersPage /> },
+      { path: 'workspace', element: <WorkspacePage /> },
       // The backend itself: platform super admins only (the server refuses the rest too).
       {
         element: <PlatformOnly />,

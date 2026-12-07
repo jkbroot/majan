@@ -19,7 +19,8 @@
     "panels": "لوحات التطبيق",
     "logs": "السجلات",
     "users": "المستخدمون",
-    "sign_in_apps": "تطبيقات الدخول"
+    "sign_in_apps": "تطبيقات الدخول",
+    "workspace": "مساحة العمل"
   },
   "auth": {
     "title": "تسجيل الدخول",
@@ -2214,5 +2215,42 @@
     "none": "لا شيء",
     "access_note": "تعمل باسم المشرف الذي سجّل الدخول، فتبقى صلاحياته هو سارية فوق ذلك.",
     "trust_warning": "ما تقرؤه الإضافة قد يغادر المتصفح، فلا تثبّت إلا إضافات تثق بها."
+  },
+  "workspace": {
+    "branding": "الهوية",
+    "activity": "النشاط",
+    "saved": "حُفظ",
+    "no_tenant": "هذه الصفحة لمدير المستأجر.",
+    "no_activity": "لا نشاط بعد.",
+    "when": "الوقت",
+    "who": "من",
+    "what": "الإجراء",
+    "where": "على",
+    "more": "المزيد",
+    "actor_platform": "إدارة المنصة",
+    "actor_system": "النظام",
+    "actor_removed": "حساب محذوف",
+    "actions": {
+      "create": "إنشاء",
+      "update": "تعديل",
+      "delete": "حذف",
+      "branding": "تغيير الهوية",
+      "revert": "استعادة نسخة",
+      "export": "تصدير البيانات",
+      "forget": "نسيان الحساب",
+      "domain": "تغيير النطاق",
+      "version_create": "إنشاء مسودة",
+      "version_save": "حفظ مسودة",
+      "version_promote": "نشر مسودة",
+      "version_delete": "حذف مسودة",
+      "comment_update": "تعديل تعليق",
+      "comment_delete": "حذف تعليق"
+    },
+    "targets": {
+      "users": "مستخدمو التطبيق",
+      "majan_admins": "مستخدمو اللوحة",
+      "majan_files": "الملفات",
+      "majan_tenants": "الهوية"
+    }
   }
 }

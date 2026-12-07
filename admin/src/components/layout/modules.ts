@@ -1,9 +1,9 @@
 import type { LucideIcon } from 'lucide-react'
-import { AppWindow, BookOpen, Building2, Database, FileText, FolderOpen, Gauge, KeyRound, LayoutPanelLeft, LayoutTemplate, PlugZap, Puzzle, ScrollText, Settings, Users, Workflow } from 'lucide-react'
+import { AppWindow, BookOpen, Building2, Database, FileText, FolderOpen, Gauge, KeyRound, LayoutPanelLeft, LayoutTemplate, PlugZap, Puzzle, ScrollText, Settings, Store, Users, Workflow } from 'lucide-react'
 
-export type ModuleId = 'dashboard' | 'content' | 'files' | 'model' | 'flows' | 'endpoints' | 'panels' | 'plugins' | 'templates' | 'access' | 'sign_in_apps' | 'api_docs' | 'tenants' | 'logs' | 'settings' | 'users'
+export type ModuleId = 'dashboard' | 'content' | 'files' | 'model' | 'flows' | 'endpoints' | 'panels' | 'plugins' | 'templates' | 'access' | 'sign_in_apps' | 'api_docs' | 'tenants' | 'logs' | 'settings' | 'users' | 'workspace'
 
-export type Audience = 'everyone' | 'admins' | 'platform'
+export type Audience = 'everyone' | 'admins' | 'tenant_admins' | 'platform'
 
 export interface Module {
   id: ModuleId
@@ -14,6 +14,7 @@ export interface Module {
   /**
    * Who sees it: `everyone` (policies decide what is inside), `admins`
    * (super admins, platform or tenant: they manage their own accounts), or
+   * `tenant_admins` (super admins of a tenant: their own workspace), or
    * `platform` (platform super admins only: the backend itself).
    */
   audience: Audience
@@ -26,6 +27,7 @@ export const MODULES: Module[] = [
   { id: 'content', nav: true, to: '/content', icon: FileText, group: 'work', audience: 'everyone' },
   { id: 'files', to: '/library', icon: FolderOpen, group: 'work', audience: 'everyone' },
   { id: 'users', to: '/users', icon: Users, group: 'work', audience: 'admins' },
+  { id: 'workspace', to: '/workspace', icon: Store, group: 'work', audience: 'tenant_admins' },
   { id: 'model', nav: true, to: '/model', icon: Database, group: 'build', audience: 'platform' },
   { id: 'flows', nav: true, to: '/flows', icon: Workflow, group: 'build', audience: 'platform' },
   { id: 'endpoints', to: '/endpoints', icon: PlugZap, group: 'build', audience: 'platform' },
@@ -42,7 +44,10 @@ export const MODULES: Module[] = [
 
 /** Whether an account sees a module. */
 export function mayOpen(audience: Audience, who: { platform: boolean; superAdmin: boolean }): boolean {
-  return audience === 'everyone' || (audience === 'admins' ? who.superAdmin : who.platform)
+  if (audience === 'everyone') return true
+  if (audience === 'admins') return who.superAdmin
+  if (audience === 'tenant_admins') return who.superAdmin && !who.platform
+  return who.platform
 }
 
 /** The module a path belongs to. */
