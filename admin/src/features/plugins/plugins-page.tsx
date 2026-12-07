@@ -13,6 +13,7 @@ import { JsonField } from '@/features/flows/json-field'
 import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { api, ApiError } from '@/lib/api'
 
+import { PanelSummary } from './panel-summary'
 import { type InstalledPlugin, localized, type Plugin, usePlugins } from './use-plugins'
 
 const message = (e: unknown) => (e instanceof ApiError ? e.message : e instanceof Error ? e.message : String(e))
@@ -27,7 +28,11 @@ export function PluginsPage() {
   const file = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState<InstalledPlugin | null>(null)
   const [readError, setReadError] = useState<string | null>(null)
-  const refresh = () => qc.invalidateQueries({ queryKey: ['plugins'] })
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['plugins'] })
+    // Turning a plugin on or off adds or removes its panel extensions.
+    return qc.invalidateQueries({ queryKey: ['extensions'] })
+  }
 
   const install = useMutation({
     mutationFn: (p: Plugin) => api.put(`/admin/plugins/${encodeURIComponent(p.id)}`, p),
@@ -86,13 +91,14 @@ export function PluginsPage() {
               </div>
               {x.plugin.description && <p className="text-sm text-muted-foreground">{localized(x.plugin.description, lang)}</p>}
               <div className="flex flex-wrap gap-1.5">
-                {Object.keys(x.plugin.operations).map((op) => <Badge key={op} className="font-mono" dir="ltr">{op}</Badge>)}
+                {Object.keys(x.plugin.operations ?? {}).map((op) => <Badge key={op} className="font-mono" dir="ltr">{op}</Badge>)}
               </div>
+              {x.plugin.panel && <PanelSummary panel={x.plugin.panel} />}
               <p className="text-xs text-muted-foreground">
                 {x.used_by.length ? t('plugins.used_by', { list: x.used_by.map((u) => u.by).join('، ') }) : t('plugins.unused')}
               </p>
               <div className="mt-auto flex gap-2">
-                <Button variant="outline" size="sm" onClick={() => setOpen(x)}><Play />{t('plugins.try')}</Button>
+                <Button variant="outline" size="sm" disabled={!Object.keys(x.plugin.operations ?? {}).length} onClick={() => setOpen(x)}><Play />{t('plugins.try')}</Button>
                 <Button variant="ghost" size="sm" className="ms-auto text-danger hover:bg-danger/10" disabled={remove.isPending || x.used_by.length > 0}
                   title={x.used_by.length ? t('plugins.in_use') : undefined}
                   onClick={() => confirm(t('plugins.remove_confirm', { name: x.plugin.id })) && remove.mutate(x.plugin.id)}>
@@ -112,11 +118,11 @@ export function PluginsPage() {
 function TrySheet({ plugin, onClose }: { plugin: InstalledPlugin | null; onClose: () => void }) {
   const { t, i18n } = useTranslation()
   const lang = i18n.resolvedLanguage ?? 'ar'
-  const ops = plugin ? Object.keys(plugin.plugin.operations) : []
+  const ops = plugin ? Object.keys(plugin.plugin.operations ?? {}) : []
   const [op, setOp] = useState('')
   const [input, setInput] = useState<unknown>({})
   const current = op && ops.includes(op) ? op : ops[0] ?? ''
-  const meta = plugin?.plugin.operations[current]
+  const meta = plugin?.plugin.operations?.[current]
   const run = useMutation({
     mutationFn: () => api.post<{ data: unknown }>(`/admin/plugins/${plugin!.plugin.id}/operations/${current}/run`, { input }).then((r) => r.data),
   })

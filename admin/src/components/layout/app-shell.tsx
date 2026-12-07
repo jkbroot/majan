@@ -6,6 +6,8 @@ import { Link, NavLink, Outlet, useLocation, useMatches } from 'react-router'
 
 import { Button } from '@/components/ui/button'
 import { AssistantButton } from '@/features/assistant/assistant'
+import { moduleAt, moduleIcon, modulePath } from '@/features/extensions/module-page'
+import { extensionLabel, extensionRef, extensionsOfKind, useExtensions } from '@/features/extensions/use-extensions'
 import { NotificationBell } from '@/features/notifications/notification-bell'
 import { useIsPlatformAdmin, useTenants } from '@/features/tenants/use-tenants'
 import { auth } from '@/lib/api'
@@ -38,11 +40,13 @@ export function AppShell() {
   const matches = useMatches()
   const bleed = matches.some((m) => (m.handle as RouteHandle | undefined)?.bleed)
   const module = moduleOf(pathname)
+  // A plugin module (`/x/...`) is none of the built-in ones.
+  const extension = pathname.startsWith('/x/')
   const nav = useNavOpen()
   const [mobileNav, setMobileNav] = useState(false)
   useEffect(() => setMobileNav(false), [pathname])
   // Only modules with a list (collections, flows) get the sidebar.
-  const hasNav = !!module.nav
+  const hasNav = !!module.nav && !extension
   const branding = useBranding(true)
   useApplyBranding(branding)
 
@@ -51,7 +55,7 @@ export function AppShell() {
       <BranchBanner />
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <CommandPalette />
-        <ModuleRail active={module} branding={branding} />
+        <ModuleRail active={extension ? null : module} branding={branding} />
         {/* Contextual sidebar: in the layout on wide screens, over the page on narrow ones. */}
         {hasNav && <aside
           className={cn(
@@ -107,8 +111,11 @@ function BranchBanner() {
   )
 }
 
-function ModuleRail({ active, branding }: { active: Module; branding: Branding | null }) {
-  const { t } = useTranslation()
+function ModuleRail({ active, branding }: { active: Module | null; branding: Branding | null }) {
+  const { t, i18n } = useTranslation()
+  const { pathname } = useLocation()
+  const locale = i18n.resolvedLanguage ?? 'ar'
+  const extensions = extensionsOfKind(useExtensions().data, 'module')
   const tenants = useTenants()
   const platform = useIsPlatformAdmin()
   const modules = MODULES.filter((m) => (m.id !== 'tenants' || tenants.data?.shared) && (!m.platformOnly || platform))
@@ -125,7 +132,7 @@ function ModuleRail({ active, branding }: { active: Module; branding: Branding |
             {i > 0 && <span className="my-1.5 h-px w-6 bg-rail-foreground/15" aria-hidden />}
             {g.map((m) => {
               const label = t(moduleLabelKey(m.id))
-              const on = m.id === active.id
+              const on = m.id === active?.id
               return (
                 <NavLink
                   key={m.id}
@@ -144,6 +151,28 @@ function ModuleRail({ active, branding }: { active: Module; branding: Branding |
             })}
           </Fragment>
         ))}
+        {extensions.length > 0 && <span className="my-1.5 h-px w-6 bg-rail-foreground/15" aria-hidden />}
+        {extensions.map((e) => {
+          const label = extensionLabel(e, locale)
+          const to = modulePath(e)
+          const on = pathname === to || pathname.startsWith(`${to}/`)
+          const Icon = moduleIcon(e)
+          return (
+            <NavLink
+              key={extensionRef(e)}
+              to={to}
+              aria-label={label}
+              aria-current={on ? 'page' : undefined}
+              className={cn(
+                'group relative grid size-10 place-items-center rounded-lg transition-colors',
+                on ? 'bg-rail-active text-rail-active-foreground shadow-sm' : 'text-rail-foreground/70 hover:bg-rail-hover hover:text-rail-foreground',
+              )}
+            >
+              <Icon className="size-[19px]" />
+              <RailTip>{label}</RailTip>
+            </NavLink>
+          )
+        })}
       </div>
       <AccountButton />
     </nav>
@@ -190,6 +219,9 @@ function HeaderBar({ module, navOpen, hasNav, onToggleNav }: { module: Module; n
   // The part of the path below the module: a collection, an item, a flow.
   // Pages with a fixed path (`new`, `~sync`) show their name instead.
   const crumbs = pathname === '/' ? [] : pathname.slice(module.to.length).split('/').filter(Boolean).map(decodeURIComponent)
+  // On a plugin module the title is the module's label.
+  const { data: extensions } = useExtensions()
+  const ext = moduleAt(extensions, pathname)
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-1 border-b bg-background px-3">
@@ -198,7 +230,9 @@ function HeaderBar({ module, navOpen, hasNav, onToggleNav }: { module: Module; n
           <ToggleIcon className="rtl:-scale-x-100" />
         </Button>
       )}
-      <ol className="me-auto flex min-w-0 items-center gap-1.5 text-sm">
+      {pathname.startsWith('/x/') ? (
+        <p className="me-auto min-w-0 truncate text-sm font-medium">{ext ? extensionLabel(ext, locale) : t('extensions.module')}</p>
+      ) : <ol className="me-auto flex min-w-0 items-center gap-1.5 text-sm">
         <li className={cn('shrink-0', crumbs.length ? 'text-muted-foreground' : 'font-medium')}>
           {crumbs.length ? <Link to={module.to} className="hover:text-foreground">{t(moduleLabelKey(module.id))}</Link> : t(moduleLabelKey(module.id))}
         </li>
@@ -212,7 +246,7 @@ function HeaderBar({ module, navOpen, hasNav, onToggleNav }: { module: Module; n
             )}
           </li>
         ))}
-      </ol>
+      </ol>}
       <span className="flex items-center gap-1.5 px-2 text-xs text-muted-foreground" title={t(`realtime.${live}`)}>
         <span className={cn('size-2 rounded-full', live === 'live' ? 'bg-success' : live === 'connecting' ? 'animate-pulse bg-warning' : 'bg-muted-foreground/50')} aria-hidden />
         <span className="hidden sm:inline">{t(`realtime.${live}`)}</span>

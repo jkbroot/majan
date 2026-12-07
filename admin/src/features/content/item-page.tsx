@@ -276,6 +276,7 @@ export function ItemPage() {
       <Card className="p-6">
         <ItemForm
           collection={collection}
+          item={isNew ? null : id}
           fields={formFields}
           values={values}
           errorField={missing ?? errorField}

@@ -19,6 +19,7 @@ import { SchemaSyncPage } from '@/features/model/schema-sync-page'
 import { AdoptPage } from '@/features/model/adopt-page'
 import { BranchesPage } from '@/features/model/branches-page'
 import { PluginsPage } from '@/features/plugins/plugins-page'
+import { ExtensionModulePage } from '@/features/extensions/module-page'
 import { SettingsPage } from '@/features/settings/settings-page'
 import { TemplatesPage } from '@/features/templates/templates-page'
 import { SignInAppsPage } from '@/features/oidc/sign-in-apps-page'
@@ -65,6 +66,8 @@ const router = createBrowserRouter([
       { path: 'model/~adopt', element: <AdoptPage /> },
       { path: 'model/~branches', element: <BranchesPage /> },
       { path: 'model/:name', element: <SchemaEditorPage /> },
+      // Modules from plugins, each in a sandboxed frame.
+      { path: 'x/:plugin/:name/*', element: <ExtensionModulePage />, handle: { bleed: true } },
       { path: '*', element: <Navigate to="/" replace /> },
     ],
   },

@@ -73,6 +73,7 @@ impl DataService<'_> {
     pub async fn create_many(&self, name: &str, items: &[Map<String, Value>]) -> laravel::Result<Value> {
         Self::writable(name)?;
         check_size(items.len())?;
+        self.extension_writes(name, &items.iter().collect::<Vec<_>>()).await?;
         let mut payloads = Vec::with_capacity(items.len());
         for p in items {
             payloads.push(
@@ -187,6 +188,8 @@ impl DataService<'_> {
         Self::writable(name)?;
         let keys: Vec<i64> = changes.iter().map(|(k, _)| *k).collect();
         let keys = unique(&keys)?;
+        self.extension_writes(name, &changes.iter().map(|(_, p)| p).collect::<Vec<_>>())
+            .await?;
         let mut payloads = Vec::with_capacity(changes.len());
         for (id, payload) in changes {
             payloads.push(

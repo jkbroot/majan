@@ -154,21 +154,13 @@ impl SchemaRepository for Engine {
                 .await?;
         Ok(row.map(|j| j.0))
     }
-
-    async fn apply(&self, plan: &SchemaPlan) -> PortResult<()> {
-        let mut tx = self.pool.begin().await?;
-        lock_schema(&mut tx).await?;
-        apply_in(&mut tx, plan).await?;
-        tx.commit().await?;
-        Ok(())
-    }
 }
 
 /// Advisory lock key that serializes data-model edits across all server processes.
 const SCHEMA_LOCK: i64 = 0x6173_6173_5f73_6368;
 
 /// Waits for other data-model edits to finish; released when `tx` ends.
-async fn lock_schema(tx: &mut sqlx::Transaction<'static, Pg>) -> PortResult<()> {
+pub(crate) async fn lock_schema(tx: &mut sqlx::Transaction<'static, Pg>) -> PortResult<()> {
     sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(SCHEMA_LOCK).execute(&mut **tx).await?;
     Ok(())
 }
@@ -202,6 +194,16 @@ impl Engine {
         &self,
         plan: impl FnOnce(&majan_core::ddl::Catalog) -> majan_core::CoreResult<SchemaPlan>,
     ) -> Result<SchemaPlan, EditError> {
+        self.edit_with(&[], plan).await
+    }
+
+    /// [`Engine::edit`] for a plan that may use panel extensions of
+    /// `plugins` about to be installed with it (a template's).
+    pub async fn edit_with(
+        &self,
+        plugins: &[majan_core::plugin::Plugin],
+        plan: impl FnOnce(&majan_core::ddl::Catalog) -> majan_core::CoreResult<SchemaPlan>,
+    ) -> Result<SchemaPlan, EditError> {
         let mut tx = self.pool.begin().await?;
         lock_schema(&mut tx).await?;
         let rows: Vec<sqlx::types::Json<Collection>> =
@@ -213,6 +215,9 @@ impl Engine {
             .collect();
         let plan = plan(&catalog).map_err(EditError::Plan)?;
         majan_core::ddl::guard(&self.dialect, &catalog, &plan).map_err(EditError::Plan)?;
+        // New `ext:` interfaces and extension layouts must name an entry of
+        // an installed, enabled plugin that fits.
+        super::panel_extensions::check_plan(&mut tx, &catalog, &plan, plugins).await?;
         apply_in(&mut tx, &plan).await?;
         tx.commit().await?;
         Ok(plan)

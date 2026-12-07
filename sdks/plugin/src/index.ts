@@ -8,8 +8,16 @@
  * variables from outside the function). On the server the code runs in the
  * flow script sandbox: no network, files, environment, real clock or data
  * access, and only the validated input.
+ *
+ * A plugin may also carry panel extensions (`panel`): field interfaces,
+ * layouts and modules that run in sandboxed frames in the admin panel. See
+ * `./panel.ts` and the `@majan/plugin-sdk/panel` types.
  */
 import { runInNewContext } from 'node:vm'
+
+import { buildPanel, type ManifestPanel, type PanelDefinition } from './panel.js'
+
+export * from './panel.js'
 
 export const FORMAT = 1
 export const MAX_OPERATIONS = 50
@@ -51,7 +59,10 @@ export interface PluginDefinition {
   name?: Localized
   description?: Localized
   author?: string
-  operations: Record<string, OperationDefinition<any, any>>
+  /** May be empty or left out when the plugin has panel extensions. */
+  operations?: Record<string, OperationDefinition<any, any>>
+  /** Panel extensions: interfaces, layouts and modules. */
+  panel?: PanelDefinition
 }
 
 export interface ManifestOperation {
@@ -71,6 +82,15 @@ export interface Manifest {
   description: Localized
   author?: string
   operations: Record<string, ManifestOperation>
+  panel?: ManifestPanel
+}
+
+export interface BuildOptions {
+  /**
+   * Directory that panel `file` sources are read from. The CLI passes the
+   * plugin file's directory.
+   */
+  root?: string
 }
 
 export class PluginError extends Error {
@@ -137,14 +157,16 @@ function checkInput(where: string, input: unknown): Record<string, InputField> {
 }
 
 /** Checks a definition and builds the manifest installed on the server. */
-export function buildManifest(def: PluginDefinition): Manifest {
+export function buildManifest(def: PluginDefinition, options: BuildOptions = {}): Manifest {
   if (!def || typeof def !== 'object') throw new PluginError('the plugin module must export a plugin definition')
   if (!IDENT.test(def.id ?? '') || def.id.startsWith('majan_')) {
     throw new PluginError('id must be lower_snake_case, up to 63 characters, and not start with majan_')
   }
   if (!/^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(def.version ?? '')) throw new PluginError('version must look like 1.2.3')
   const ops = Object.entries(def.operations ?? {})
-  if (ops.length === 0) throw new PluginError('a plugin needs at least one operation')
+  const panel =
+    def.panel === undefined ? undefined : buildPanel(def.panel, { root: options.root, fail: (m) => new PluginError(m) })
+  if (ops.length === 0 && !panel) throw new PluginError('a plugin needs at least one operation or panel extension')
   if (ops.length > MAX_OPERATIONS) throw new PluginError(`a plugin may hold at most ${MAX_OPERATIONS} operations`)
   const operations: Record<string, ManifestOperation> = {}
   let total = 0
@@ -182,6 +204,7 @@ export function buildManifest(def: PluginDefinition): Manifest {
     description: checkLocalized('description', def.description),
     ...(def.author ? { author: def.author } : {}),
     operations,
+    ...(panel ? { panel } : {}),
   }
 }
 

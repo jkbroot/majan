@@ -15,6 +15,7 @@ pub mod insights;
 pub mod items;
 pub mod notifications;
 pub mod oauth;
+pub mod panel_extensions;
 pub mod panels;
 pub mod passkeys;
 pub mod plugins;

@@ -2107,5 +2107,29 @@
     "apply": "Import",
     "checked": "{{units}} translations for {{items}} items in {{target}}: {{updated}} items can be saved.",
     "applied": "{{updated}} of {{items}} items saved ({{units}} translations in {{target}})."
+  },
+  "extensions": {
+    "module": "Extension",
+    "from_plugin": "From the plugin {{plugin}}",
+    "missing_interface": "The extension interface is not available (plugin off or removed), so the default editor is shown:",
+    "missing_interface_hint": "This extension is not available now. The field uses its default editor until the plugin is turned on again.",
+    "missing_layout": "The extension layout is not available (plugin off or removed), so the table is shown:",
+    "missing_module": "This extension is not available. Its plugin may be off or removed.",
+    "left_frame": "The extension “{{name}}” left its page and was stopped. Reload to start it again.",
+    "options": "Extension options",
+    "options_hint": "A JSON object handed to the extension as it is.",
+    "panel_title": "Panel extensions",
+    "kinds": {
+      "interfaces": "field interface",
+      "layouts": "collection layout",
+      "modules": "module"
+    },
+    "access_title": "What these extensions can touch",
+    "can_write": "Read and write:",
+    "can_read": "Read only:",
+    "all_collections": "All collections (except system ones)",
+    "none": "None",
+    "access_note": "They act as the signed-in admin, so the admin's own permissions still apply on top.",
+    "trust_warning": "Anything an extension can read may leave the browser, so install only extensions you trust."
   }
 }

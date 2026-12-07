@@ -1,6 +1,6 @@
 # @majan/plugin-sdk
 
-Write Majan plugins in JavaScript: operations with typed inputs that flows and custom endpoints call. [العربية في الأسفل](#بالعربية)
+Write Majan plugins in JavaScript: operations with typed inputs that flows and custom endpoints call, and panel extensions (field interfaces, layouts, modules). [العربية في الأسفل](#بالعربية)
 
 ```js
 // plugin.js
@@ -60,6 +60,35 @@ Later steps read the result as `{{ step_id.vat }}`. In a custom endpoint, choose
 | `runLocal(manifest, op, input)` | Checks the input contract and runs the operation in an empty context with its time limit |
 | `checkContract(contract, input)` | The input checks on their own |
 | `install(manifest, { url, token })` | `PUT /api/v1/admin/plugins/{id}` |
+| `panelInterface`, `panelLayout`, `panelModule`, `access` | Identity helpers for the `panel` section |
+
+## Panel extensions
+
+A plugin can also carry panel extensions under `panel`: field **interfaces**, collection **layouts** and **modules** (pages of their own). A plugin may hold only panel extensions, without operations.
+
+```js
+import { access, definePlugin, panelInterface, panelLayout, panelModule } from '@majan/plugin-sdk'
+
+export default definePlugin({
+  id: 'panel_demo',
+  version: '1.0.0',
+  panel: {
+    access: access({ read: ['*'], write: [] }),
+    interfaces: { stars: panelInterface({ label: { en: 'Stars' }, types: ['integer'], file: './src/stars.js' }) },
+    layouts: { timeline: panelLayout({ label: { en: 'Timeline' }, file: './src/timeline.js' }) },
+    modules: { stats: panelModule({ label: { en: 'Stats' }, icon: 'chart-bar', file: './src/stats.js' }) },
+  },
+})
+```
+
+- Each entry takes `source` (text) or `file` (a path); `majan-plugin build` reads `file` relative to the plugin file and inlines it as `source`. In code, `buildManifest(def, { root })` does the same.
+- A source is a **classic script** (no `import`/`export`) that runs in a sandboxed frame after the runtime: no cookies, storage or panel token, and no `fetch`, XHR or WebSocket (not "no network": a frame can still navigate itself, and WebRTC and DNS prefetch get past `connect-src`). The frame source is public, so it must hold no secrets. Its only way out is `window.majan`: `ready`, `context`, `on('value' | 'theme')`, `setValue`, `request(method, path, {query, body})`, `navigate`, `notify`, `resize`. Style it with `--majan-bg`, `--majan-fg`, `--majan-muted`, `--majan-border`, `--majan-primary`.
+- `request` reaches exact routes only (`{id}` is digits): `GET /admin/items/{c}`, `/admin/items/{c}/aggregate`, `/admin/items/{c}/{id}`, `/admin/items/{c}/{id}/workflow` and `/admin/collections/{c}` for collections in `access.read` or `access.write`; `POST /admin/items/{c}` and `/admin/items/{c}/reorder`, `PATCH`/`DELETE /admin/items/{c}` and `/admin/items/{c}/{id}` for collections in `access.write`. `"*"` means user collections; `majan_*` names are refused. Query keys are those of the list and aggregate endpoints, with no dots and filters on the collection's own fields; writes take no query. Encrypted fields never reach extension code. Anything else is 403. Requests run as the signed-in admin, so their policies still apply. Limits: 50 messages a second per frame; 8 requests in flight and 120 a minute per plugin.
+- Reference a field interface as `meta.interface = "ext:<plugin>.<name>"`, a layout as the collection's default `meta.layout = {"type": "extension", "extension": "<plugin>.<name>", "options": {}}` (set by platform admins; saved views cannot use extension layouts).
+- Types for extension sources: `/// <reference types="@majan/plugin-sdk/panel" />`.
+- Checked at build time: entry names `^[a-z][a-z0-9_]{0,39}$`; at most 20 entries per kind and at least one overall; labels with 1-20 locales (codes of letters, digits and `-`, at most 10) of at most 80 characters; interface `types` from the scalar field types without `encrypted` (`PANEL_FIELD_TYPES`); module `icon` a lucide name `^[a-z0-9-]{1,40}$`; at most 50 `access` entries each, no `majan_*`; sources compile as classic scripts; 1 MiB of panel source per plugin.
+
+Full example: `examples/panel-demo` (a star rating interface, a timeline layout, a stats module). Guide in Arabic: `docs/extensions.ar.md` in the repository.
 
 ---
 
@@ -80,3 +109,7 @@ Later steps read the result as `{{ step_id.vat }}`. In a custom endpoint, choose
 - إعادة تثبيت نفس `id` ترقية، ويرفض الخادم ترقية تحذف عملية مستعملة، ويرفض حذف إضافة مستعملة.
 
 مثال كامل في `examples/saudi-tools`: ضريبة القيمة المضافة، والتحقق من الآيبان السعودي ورقم الهوية الوطنية.
+
+### إضافات اللوحة
+
+تحمل الإضافة أيضًا في `panel` واجهات حقول وعروضًا للمجموعات ووحدات (صفحات مستقلة)، تعمل في إطار معزول بلا `fetch` ولا XHR ولا تتكلم مع اللوحة إلا عبر `window.majan`، ولا تطلب إلا عناصر المجموعات المذكورة في `access` وبصلاحيات المشرف الداخل. `majan-plugin build` يضع نص ملفات `file` في `source`. المثال في `examples/panel-demo`، والدليل الكامل في `docs/extensions.ar.md`.

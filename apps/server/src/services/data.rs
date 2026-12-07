@@ -55,6 +55,25 @@ pub struct DataService<'a> {
     pub depth: u8,
 }
 
+/// Why a panel extension may not write `payload` to `c`, if it may not:
+/// an encrypted field, or rows of another collection through a relation
+/// (an object, a list holding objects, or a one-to-many list).
+fn extension_refusal(c: &majan_core::schema::Collection, payload: &Map<String, Value>) -> Option<&'static str> {
+    for (key, value) in payload {
+        let Some(f) = c.find_field(key) else { continue };
+        if f.kind == majan_core::schema::FieldType::Encrypted {
+            return Some("panel extensions cannot write encrypted fields");
+        }
+        let nested = value.is_object() || value.as_array().is_some_and(|a| a.iter().any(Value::is_object));
+        if let Some(r) = &f.relation
+            && (nested || matches!(r, majan_core::schema::Relation::O2m { .. }))
+        {
+            return Some("panel extensions cannot write related items");
+        }
+    }
+    None
+}
+
 /// Everything one request needs, loaded once.
 struct Context {
     catalog: Catalog,
@@ -162,9 +181,36 @@ impl DataService<'_> {
         {
             return;
         }
+        if self.for_extension() {
+            majan_core::sealed::strip(&ctx.catalog, name, value);
+            return;
+        }
         let mask = |_: &str| Some(majan_core::sealed::MASK.to_owned());
         let open: &dyn Fn(&str) -> Option<String> = if self.depth > 0 { &mask } else { &open_sealed };
         majan_core::sealed::reveal(&ctx.catalog, name, value, open);
+    }
+
+    /// True for a direct request from a panel extension (`X-Majan-Extension`).
+    /// Flows it starts run as before (`depth > 0`, values masked).
+    fn for_extension(&self) -> bool {
+        self.depth == 0 && super::panel_extensions::caller().is_some()
+    }
+
+    /// Refuses, for a panel extension, writes that touch an encrypted field
+    /// or would write rows of another collection through a relation (an
+    /// object, or a list holding objects, or a one-to-many list).
+    async fn extension_writes(&self, name: &str, payloads: &[&Map<String, Value>]) -> laravel::Result<()> {
+        if !self.for_extension() {
+            return Ok(());
+        }
+        let ctx = self.context().await?;
+        let Some(c) = ctx.catalog.get(name) else {
+            return Ok(());
+        };
+        match payloads.iter().find_map(|p| extension_refusal(c, p)) {
+            Some(why) => Err(laravel::abort_with(403, why)),
+            None => Ok(()),
+        }
     }
 
     /// A write payload as the activity log stores it: encrypted values masked.
@@ -179,6 +225,16 @@ impl DataService<'_> {
     /// Opens the encrypted values in a stored revision's data and delta.
     fn reveal_revision(&self, ctx: &Context, name: &str, revision: &mut Value) {
         let Some(c) = ctx.catalog.get(name) else { return };
+        if self.for_extension() {
+            for key in ["data", "delta"] {
+                if let Some(Value::Object(m)) = revision.get_mut(key) {
+                    for f in majan_core::sealed::fields(c) {
+                        m.remove(f);
+                    }
+                }
+            }
+            return;
+        }
         let mask = |_: &str| Some(majan_core::sealed::MASK.to_owned());
         let open: &dyn Fn(&str) -> Option<String> = if self.depth > 0 { &mask } else { &open_sealed };
         if let Some(Value::Object(data)) = revision.get_mut("data") {
@@ -210,6 +266,18 @@ impl DataService<'_> {
     /// row filters and the tenant).
     pub async fn aggregate(&self, q: &majan_core::dashboard::WidgetQuery) -> laravel::Result<Value> {
         let ctx = self.context().await?;
+        if self.for_extension()
+            && let Some(c) = ctx.catalog.get(&q.collection)
+            && [&q.field, &q.group_by]
+                .into_iter()
+                .flatten()
+                .any(|f| majan_core::sealed::is_encrypted(c, f))
+        {
+            return Err(laravel::abort_with(
+                403,
+                "panel extensions cannot read encrypted fields",
+            ));
+        }
         let scope = self.scope(&ctx, &q.collection, Action::Read).map_err(error::core)?;
         let collection = ctx
             .catalog
@@ -345,6 +413,7 @@ impl DataService<'_> {
 
     pub async fn create(&self, name: &str, payload: &Map<String, Value>) -> laravel::Result<Value> {
         Self::writable(name)?;
+        self.extension_writes(name, &[payload]).await?;
         let mut payload = super::flows::before_write(
             self.engine,
             &self.principal,
@@ -393,6 +462,7 @@ impl DataService<'_> {
         reverted_from: Option<i64>,
     ) -> laravel::Result<Value> {
         Self::writable(name)?;
+        self.extension_writes(name, &[payload]).await?;
         let payload = &super::flows::before_write(
             self.engine,
             &self.principal,
@@ -669,6 +739,9 @@ impl DataService<'_> {
     /// update are written; the others are listed in `meta.skipped`.
     pub async fn revert(&self, name: &str, id: i64, rev: i64) -> laravel::Result<Value> {
         Self::writable(name)?;
+        if self.for_extension() {
+            return Err(laravel::abort_with(403, "panel extensions cannot revert items"));
+        }
         let ctx = self.context().await?;
         let probe = ReadQuery {
             fields: Some(vec!["id".into()]),
@@ -851,6 +924,9 @@ impl DataService<'_> {
         label: Option<&str>,
         publish_at: Option<Option<&str>>,
     ) -> laravel::Result<Value> {
+        if let Some(p) = patch {
+            self.extension_writes(name, &[p]).await?;
+        }
         if let Some(l) = label {
             majan_core::version::check_name(l).map_err(error::core)?;
         }
@@ -971,4 +1047,31 @@ fn per_schema_needs_tenant(name: &str) -> laravel::Result<()> {
         return Err(laravel::abort_with(400, "choose a tenant to read or write items (X-Tenant)"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod extension_tests {
+    use super::*;
+
+    #[test]
+    fn extensions_never_write_encrypted_fields_or_related_rows() {
+        let c: majan_core::schema::Collection = serde_json::from_value(json!({
+            "name": "people",
+            "fields": [
+                {"name": "name", "type": "string"},
+                {"name": "secret", "type": "encrypted", "nullable": true},
+                {"name": "team", "type": "big_integer", "nullable": true, "relation": {"kind": "m2o", "collection": "teams"}},
+                {"name": "tags", "type": "alias", "relation": {"kind": "m2m", "collection": "tags"}},
+                {"name": "notes", "type": "alias", "relation": {"kind": "o2m", "collection": "notes", "field": "person"}}
+            ]
+        }))
+        .unwrap();
+        let refused = |v: Value| extension_refusal(&c, v.as_object().unwrap());
+        assert!(refused(json!({"name": "a", "team": 2, "tags": [1, 2], "unknown": 1})).is_none());
+        assert!(refused(json!({"secret": "x"})).unwrap().contains("encrypted"));
+        assert!(refused(json!({"secret": null})).is_some(), "clearing it is a write too");
+        assert!(refused(json!({"team": {"name": "new"}})).unwrap().contains("related"));
+        assert!(refused(json!({"tags": [1, {"label": "new"}]})).is_some());
+        assert!(refused(json!({"notes": [1]})).is_some(), "one-to-many lists write other rows");
+    }
 }

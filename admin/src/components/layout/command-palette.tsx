@@ -8,6 +8,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 
+import { moduleIcon, modulePath } from '@/features/extensions/module-page'
+import { extensionLabel, extensionRef, extensionsOfKind, useExtensions } from '@/features/extensions/use-extensions'
 import { useIsPlatformAdmin, useTenants } from '@/features/tenants/use-tenants'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
@@ -74,6 +76,7 @@ function Palette({ onClose }: { onClose: () => void }) {
   const { data: collections = [] } = useCollections()
   const platform = useIsPlatformAdmin()
   const tenants = useTenants()
+  const { data: extensions } = useExtensions()
 
   useEffect(() => {
     const d = ref.current
@@ -86,10 +89,14 @@ function Palette({ onClose }: { onClose: () => void }) {
     const modules = MODULES.filter((m) => (m.id !== 'tenants' || tenants.data?.shared) && (!m.platformOnly || platform)).map<Entry>((m) => ({
       key: `m:${m.id}`, label: t(moduleLabelKey(m.id)), icon: m.icon, to: m.to,
     }))
+    // Modules from plugins sit with the built-in ones.
+    const plugged = extensionsOfKind(extensions, 'module').map<Entry>((e) => ({
+      key: `x:${extensionRef(e)}`, label: extensionLabel(e, locale), hint: e.plugin, icon: moduleIcon(e), to: modulePath(e),
+    }))
     const cols = visible.map<Entry>((c) => ({ key: `c:${c.name}`, label: collectionLabel(c, locale), hint: c.name, icon: FileText, to: `/content/${c.name}` }))
-    const all = [...modules, ...cols]
+    const all = [...modules, ...plugged, ...cols]
     return (q ? all.filter((e) => norm(e.label).includes(q) || (e.hint && norm(e.hint).includes(q))) : all).slice(0, q ? 8 : 6)
-  }, [text, visible, locale, platform, tenants.data, t])
+  }, [text, visible, locale, platform, tenants.data, extensions, t])
 
   // Items: the first collections in the list, searched in parallel.
   const searched: Collection[] = query.length >= 2 ? visible.filter((c) => !c.meta?.singleton).slice(0, SEARCHED) : []

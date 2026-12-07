@@ -1,12 +1,14 @@
 // Interface picker and options form for the field settings. The options form
 // is built from the catalog's option specs, so a new option in
 // `interfaces.json` only needs its labels.
-import { Plus, Trash2 } from 'lucide-react'
+import { Plus, Puzzle, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { FormRow, Input, Select, Textarea } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
+import { EXT_PREFIX, extensionLabel, extensionRef, findExtension, interfaceRef, interfacesForField, useExtensions } from '@/features/extensions/use-extensions'
+import { JsonField } from '@/features/flows/json-field'
 import { cn } from '@/lib/cn'
 import { type BlockType, type InterfaceDef, interfaceOf, interfacesFor, type Labels, optionsOf, type OptionSpec, type Subfield, type SubKind } from '@/lib/interfaces'
 import type { Collection, Field } from '@/lib/types'
@@ -48,10 +50,16 @@ export function InterfaceSettings({ field, collection, catalog, onChange }: {
   catalog: InterfaceDef[]
   onChange: (next: Field) => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = i18n.resolvedLanguage ?? 'ar'
   const fits = interfacesFor(catalog, field)
-  const current = interfaceOf(field)
-  const def = catalog.find((i) => i.id === current)
+  // Interfaces from enabled plugins, for this field type.
+  const { data: extensions } = useExtensions()
+  const extFits = interfacesForField(extensions, field)
+  const extRef = interfaceRef(field)
+  const ext = findExtension(extensions, extRef, 'interface')
+  const current = extRef ? `${EXT_PREFIX}${extRef}` : interfaceOf(field)
+  const def = extRef ? undefined : catalog.find((i) => i.id === current)
   const options = optionsOf(field)
 
   const pick = (id: string) => {
@@ -66,6 +74,9 @@ export function InterfaceSettings({ field, collection, catalog, onChange }: {
     const nextRules = CHOICE_IFACES.includes(id) ? rules : { ...rules, choices: [] }
     onChange({ ...field, rules: nextRules, meta: { ...field.meta, interface: id, options: { ...d.options, ...kept } } })
   }
+  // An extension takes its own options; choices belong to the built-in ones.
+  const pickExtension = (ref: string) =>
+    onChange({ ...field, rules: { ...field.rules, choices: [] }, meta: { ...field.meta, interface: `${EXT_PREFIX}${ref}`, options: {} } })
   const setOption = (key: string, v: unknown) => {
     const next = { ...options }
     if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) delete next[key]
@@ -75,7 +86,7 @@ export function InterfaceSettings({ field, collection, catalog, onChange }: {
 
   return (
     <div className="space-y-5">
-      {fits.length > 1 && (
+      {(fits.length > 1 || extFits.length > 0 || extRef) && (
         <FormRow label={t('field.interface')}>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {fits.map((i) => {
@@ -90,8 +101,36 @@ export function InterfaceSettings({ field, collection, catalog, onChange }: {
                 </button>
               )
             })}
+            {extFits.map((e) => {
+              const ref = extensionRef(e)
+              const on = ref === extRef
+              return (
+                <button key={ref} type="button" onClick={() => !on && pickExtension(ref)} aria-pressed={on} title={t('extensions.from_plugin', { plugin: e.plugin })}
+                  className={cn('flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-start text-sm transition-colors',
+                    on ? 'border-primary bg-primary/10 font-medium' : 'bg-card hover:border-primary/50')}>
+                  <Puzzle className={cn('size-4 shrink-0', on ? 'text-primary' : 'text-muted-foreground')} />
+                  <span className="truncate">{extensionLabel(e, locale)}</span>
+                </button>
+              )
+            })}
+            {extRef && !extFits.some((e) => extensionRef(e) === extRef) && (
+              <span aria-pressed className="flex items-center gap-2 rounded-lg border border-dashed border-warning px-2.5 py-2 text-start text-sm">
+                <Puzzle className="size-4 shrink-0 text-warning" />
+                <bdi dir="ltr" className="truncate font-mono text-xs">{extRef}</bdi>
+              </span>
+            )}
           </div>
-          <p className="text-xs text-muted-foreground">{t(`iface.${current}.hint`)}</p>
+          <p className="text-xs text-muted-foreground">
+            {!extRef ? t(`iface.${current}.hint`) : ext && extFits.includes(ext) ? t('extensions.from_plugin', { plugin: ext.plugin }) : t('extensions.missing_interface_hint')}
+          </p>
+        </FormRow>
+      )}
+
+      {extRef && (
+        <FormRow label={t('extensions.options')} hint={t('extensions.options_hint')}>
+          <JsonField rows={6} value={options} onChange={(v) => {
+            if (v && typeof v === 'object' && !Array.isArray(v)) onChange({ ...field, meta: { ...field.meta, options: v } })
+          }} />
         </FormRow>
       )}
 

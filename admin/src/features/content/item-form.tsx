@@ -4,6 +4,7 @@ import { ChevronDown, PenLine } from 'lucide-react'
 import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 
+import { ItemContext } from '@/features/extensions/extension-field'
 import { cn } from '@/lib/cn'
 import { applyState, type FieldGroup, fieldState, type Segment, segments } from '@/lib/form'
 import { label } from '@/lib/schema'
@@ -13,8 +14,10 @@ import { FieldInput } from './field-input'
 
 type Values = Record<string, unknown>
 
-export function ItemForm({ collection, fields, values, onChange, errorField, errorMessage, busy, onFocusField, reveal }: {
+export function ItemForm({ collection, item = null, fields, values, onChange, errorField, errorMessage, busy, onFocusField, reveal }: {
   collection: Collection | undefined
+  /** The item's id; null for a new item. */
+  item?: string | number | null
   fields: Field[]
   values: Values
   onChange: (name: string, v: unknown) => void
@@ -109,5 +112,9 @@ export function ItemForm({ collection, fields, values, onChange, errorField, err
     )
   }
 
-  return <div className="space-y-6">{segments(collection, fields).map(render)}</div>
+  return (
+    <ItemContext.Provider value={collection ? { collection: collection.name, item } : null}>
+      <div className="space-y-6">{segments(collection, fields).map(render)}</div>
+    </ItemContext.Provider>
+  )
 }

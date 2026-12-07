@@ -142,7 +142,7 @@ pub async fn apply(engine: &Engine, t: &Template) -> laravel::Result<Value> {
     // Plan against the catalog read under the schema lock, so a concurrent
     // data-model edit can neither be overwritten nor slip in between.
     engine
-        .edit(|cat| t.plan_schema(&engine.dialect, cat, tenant_column))
+        .edit_with(&t.plugins, |cat| t.plan_schema(&engine.dialect, cat, tenant_column))
         .await
         .map_err(edit_error)?;
 

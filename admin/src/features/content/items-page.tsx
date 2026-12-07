@@ -20,6 +20,7 @@ import { SaveViewDialog } from './bookmarks/save-dialog'
 import { ImportDialog } from './csv-dialog'
 import { TranslationsDialog, translatableText } from './translations-dialog'
 import { CalendarView } from './layouts/calendar-view'
+import { ExtensionView } from './layouts/extension-view'
 import { KanbanView } from './layouts/kanban-view'
 import { MapView } from './layouts/map-view'
 import { fits, type Layout, useLayout } from './layouts/layout'
@@ -198,6 +199,7 @@ function CollectionPage({ collection: c, bookmark, missing, onDiscard, locale }:
         {layout.type === 'kanban' && <KanbanView {...props} group={layout.group} title={layout.title} />}
         {layout.type === 'calendar' && <CalendarView {...props} start={layout.start} end={layout.end} title={layout.title} />}
         {layout.type === 'map' && <MapView {...props} field={layout.field} title={layout.title} />}
+        {layout.type === 'extension' && <ExtensionView {...props} extension={layout.extension} options={layout.options} />}
       </Card>
       <LayoutOptions
         open={options} onClose={() => setOptions(false)} collection={c} layout={layout}

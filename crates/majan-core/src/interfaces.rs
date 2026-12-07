@@ -131,6 +131,9 @@ pub fn check_meta(field: &Field) -> CoreResult<()> {
             _ => bad(field, "interface options need an interface"),
         };
     };
+    if crate::panel_ext::is_extension_interface(id) {
+        return check_extension(field, id);
+    }
     let Some(iface) = find(id) else {
         return bad(field, format!("unknown interface `{id}`"));
     };
@@ -187,6 +190,22 @@ pub fn check_meta(field: &Field) -> CoreResult<()> {
         })?;
     }
     Ok(())
+}
+
+/// An `ext:<plugin>.<name>` interface, checked by shape only: whether the
+/// plugin is installed and its entry fits the field is the server's check.
+/// Extensions never edit relations, encrypted or translatable fields.
+fn check_extension(field: &Field, id: &str) -> CoreResult<()> {
+    crate::panel_ext::parse_interface(id)
+        .map_err(|e| CoreError::InvalidConfig(format!("`{}`: {e}", field.name)))?;
+    if field.relation.is_some() || !crate::panel_ext::INTERFACE_TYPES.contains(&field.kind) {
+        return bad(field, format!("extension interface `{id}` cannot edit this field type"));
+    }
+    if field.translations.is_some() {
+        return bad(field, format!("extension interface `{id}` cannot edit a translatable field"));
+    }
+    crate::panel_ext::check_options(&field.meta.options)
+        .map_err(|e| CoreError::InvalidConfig(format!("`{}`: {e}", field.name)))
 }
 
 fn labels_ok(v: &Value) -> Result<(), String> {
@@ -683,6 +702,26 @@ mod tests {
             .is_err(),
             "json only"
         );
+    }
+
+    #[test]
+    fn extension_interfaces_are_checked_by_shape() {
+        let ok = |v: Value| check_meta(&field(v));
+        ok(json!({"name": "r", "type": "integer", "meta": {"interface": "ext:demo.stars", "options": {"max": 5, "deep": {"a": [1]}}}})).unwrap();
+        ok(json!({"name": "r", "type": "json", "meta": {"interface": "ext:demo.stars"}})).unwrap();
+        for bad in ["ext:demo", "ext:Demo.stars", "ext:demo.Stars", "ext:majan_x.y", "ext:demo.a.b", "ext:demo.x'--"] {
+            assert!(ok(json!({"name": "r", "type": "integer", "meta": {"interface": bad}})).is_err(), "{bad}");
+        }
+        assert!(ok(json!({"name": "r", "type": "integer", "meta": {"interface": "ext:demo.stars", "options": [1]}})).is_err());
+        let big = "x".repeat(crate::panel_ext::MAX_OPTIONS_BYTES);
+        assert!(ok(json!({"name": "r", "type": "integer", "meta": {"interface": "ext:demo.stars", "options": {"x": big}}})).is_err());
+        assert!(ok(json!({"name": "c", "type": "big_integer", "relation": {"kind": "m2o", "collection": "cats"}, "meta": {"interface": "ext:demo.stars"}})).is_err(), "relation");
+        assert!(ok(json!({"name": "c", "type": "alias", "relation": {"kind": "o2m", "collection": "cats", "field": "x"}, "meta": {"interface": "ext:demo.stars"}})).is_err(), "relation");
+        assert!(ok(json!({"name": "s", "type": "encrypted", "meta": {"interface": "ext:demo.stars"}})).is_err());
+        assert!(ok(json!({"name": "s", "type": "string", "translations": {"required": []}, "meta": {"interface": "ext:demo.stars"}})).is_err());
+        // Values through an extension interface are checked by type and rules only.
+        let f = field(json!({"name": "r", "type": "json", "meta": {"interface": "ext:demo.stars"}}));
+        check_value(&f, &json!({"any": "shape"})).unwrap();
     }
 
     #[test]

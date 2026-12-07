@@ -11,6 +11,10 @@
 //!   Only `input` is template-rendered; the plugin's code never is.
 //! - In a custom endpoint: `{"type": "plugin", "plugin": "...", "operation": "..."}`
 //!   receives the endpoint's validated input.
+//!
+//! A plugin may also carry a `panel` section (field interfaces, layouts and
+//! modules for the admin panel, see [`crate::panel_ext`]). A plugin with a
+//! panel section may hold no operations.
 
 use std::collections::BTreeMap;
 
@@ -20,6 +24,7 @@ use serde_json::{Map, Value};
 use crate::endpoint::{InputField, validate_contract};
 use crate::error::{CoreError, CoreResult};
 use crate::ident::Ident;
+use crate::panel_ext::Panel;
 
 /// Manifest format this server understands.
 pub const FORMAT: u32 = 1;
@@ -52,7 +57,11 @@ pub struct Plugin {
     pub description: BTreeMap<String, String>,
     #[serde(default)]
     pub author: Option<String>,
+    #[serde(default)]
     pub operations: BTreeMap<String, Operation>,
+    /// Panel extensions, run only in sandboxed frames.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub panel: Option<Panel>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -102,8 +111,11 @@ impl Plugin {
                 self.version
             ));
         }
-        if self.operations.is_empty() {
-            return bad("a plugin needs at least one operation".into());
+        if self.operations.is_empty() && self.panel.is_none() {
+            return bad("a plugin needs at least one operation or a panel section".into());
+        }
+        if let Some(panel) = &self.panel {
+            panel.validate()?;
         }
         if self.operations.len() > MAX_OPERATIONS {
             return bad(format!(
@@ -248,6 +260,31 @@ mod tests {
         assert!(op.check_input(&json!({"amount": -1}), "SA").is_err(), "min");
         assert!(op.check_input(&json!([1]), "SA").is_err(), "not an object");
         assert!(p.operation("nope").is_err());
+    }
+
+    #[test]
+    fn panel_sections_are_validated() {
+        let mut p = sample();
+        p.panel = Some(
+            serde_json::from_value(json!({
+                "access": {"read": ["*"], "write": ["articles"]},
+                "interfaces": {"stars": {"label": {"en": "Stars"}, "types": ["integer"], "source": "x"}}
+            }))
+            .unwrap(),
+        );
+        p.validate().unwrap();
+        let back: Plugin = serde_json::from_value(serde_json::to_value(&p).unwrap()).unwrap();
+        assert_eq!(back, p, "the panel round-trips");
+        // A panel-only plugin needs no operations.
+        p.operations.clear();
+        p.validate().unwrap();
+        // A bad panel section refuses the plugin.
+        p.panel.as_mut().unwrap().interfaces.get_mut("stars").unwrap().types.clear();
+        assert!(p.validate().is_err());
+        // Without a panel, the manifest serializes as before.
+        assert!(serde_json::to_value(sample()).unwrap().get("panel").is_none());
+        let none: Plugin = serde_json::from_value(json!({"id": "x", "version": "1.0.0"})).unwrap();
+        assert!(none.validate().is_err(), "no operations and no panel");
     }
 
     #[test]

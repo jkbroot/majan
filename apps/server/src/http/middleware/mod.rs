@@ -7,15 +7,47 @@ pub async fn security_headers(request: Request, next: Next) -> Response {
     // Responses that choose their own caching keep it (image variants);
     // everything else must not be stored.
     let cache_set = response.headers().contains_key("cache-control");
+    // A response that sets both its own framing header and its own policy
+    // (the sandboxed panel extension frames, which the panel embeds) keeps
+    // them; every other response gets the strict pair.
+    let own_policy = response.headers().contains_key("x-frame-options")
+        && response.headers().contains_key("content-security-policy");
     response = response
         .with_header("x-content-type-options", "nosniff")
-        .with_header("x-frame-options", "DENY")
-        .with_header("referrer-policy", "no-referrer")
-        .with_header("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
+        .with_header("referrer-policy", "no-referrer");
+    if !own_policy {
+        response = response
+            .with_header("x-frame-options", "DENY")
+            .with_header("content-security-policy", "default-src 'none'; frame-ancestors 'none'");
+    }
     if !cache_set {
         response = response.with_header("cache-control", "no-store");
     }
     response
+}
+
+/// `X-Majan-Extension: <plugin>`: the panel's extension bridge names the
+/// plugin a request comes from. The request is then narrowed in
+/// `DataService` (no encrypted fields, no nested relation writes). A value
+/// that is not a plain identifier is refused.
+#[middleware]
+pub async fn extension_caller(request: Request, next: Next) -> Response {
+    if let Some(raw) = request.header("x-majan-extension") {
+        let plain = !raw.is_empty()
+            && raw.len() <= 63
+            && raw
+                .bytes()
+                .enumerate()
+                .all(|(i, b)| b == b'_' || b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit()));
+        if !plain {
+            return laravel::prelude::IntoResponse::into_response(laravel::abort_with(
+                403,
+                "invalid X-Majan-Extension",
+            ));
+        }
+        crate::services::panel_extensions::set_caller(raw);
+    }
+    next.run(request).await
 }
 
 /// Input the panel and clients send as content: item payloads (REST,

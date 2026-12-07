@@ -40,6 +40,9 @@ export function fits(c: Collection, l: Layout): boolean {
     case 'kanban': return has(groupFields(c), l.group) && !!l.group && has(shown, l.title)
     case 'calendar': return !!l.start && has(dateFields(c), l.start) && has(dateFields(c), l.end) && l.end !== l.start && has(shown, l.title)
     case 'map': return !!l.field && has(geoFields(c), l.field) && has(shown, l.title)
+    // Whether the plugin is installed and enabled is checked where it is shown.
+    case 'extension': return typeof l.extension === 'string' && /^[^.]+\.[^.]+$/.test(l.extension)
+      && (l.options === undefined || (typeof l.options === 'object' && l.options !== null && !Array.isArray(l.options)))
   }
 }
 
@@ -77,7 +80,7 @@ const key = (c: string) => `majan.layout.${c}`
 function stored(c: Collection): Layout | null {
   try {
     const v = JSON.parse(localStorage.getItem(key(c.name)) ?? 'null') as Layout | null
-    return v && LAYOUT_TYPES.includes(v.type) && fits(c, v) ? v : null
+    return v && (LAYOUT_TYPES.includes(v.type as LayoutType) || v.type === 'extension') && fits(c, v) ? v : null
   } catch {
     return null
   }

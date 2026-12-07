@@ -72,14 +72,15 @@ export const auth = {
 
 type Query = Record<string, string | number | undefined | null>
 
-async function request<T>(method: string, path: string, body?: unknown, query?: Query): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, query?: Query, extra?: Record<string, string>): Promise<T> {
   const url = new URL(`/api/v1${rewrite(path)}`, window.location.origin)
   for (const [k, v] of Object.entries(query ?? {})) {
     if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v))
   }
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
-  Object.assign(headers, auth.headers())
+  // Extra headers first, so they never replace the token or tenant.
+  Object.assign(headers, extra ?? {}, auth.headers())
 
   const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
   if (res.status === 401 && token) {
@@ -108,6 +109,9 @@ export const api = {
   patch: <T>(path: string, body: unknown) => request<T>('PATCH', path, body),
   /** A body is sent only when given (batch deletes take `{keys}`). */
   delete: (path: string, body?: unknown) => request<void>('DELETE', path, body),
+  /** Any method with extra headers (requests forwarded for a panel extension). */
+  send: <T>(method: string, path: string, options: { body?: unknown; query?: Query; headers?: Record<string, string> }) =>
+    request<T>(method, path, options.body, options.query, options.headers),
   /** Downloads a file (e.g. a CSV export) with the auth header, then saves it. */
   download: async (path: string, query: Query, filename: string) => {
     const url = new URL(`/api/v1${rewrite(path)}`, window.location.origin)

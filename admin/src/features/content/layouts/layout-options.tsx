@@ -1,13 +1,15 @@
 // Picking a layout and its fields. Readers keep their pick in this browser;
 // platform admins can also make it the collection's default for everyone.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { CalendarDays, Columns3, LayoutGrid, type LucideIcon, Map as MapIcon, Table2 } from 'lucide-react'
+import { CalendarDays, Columns3, LayoutGrid, type LucideIcon, Map as MapIcon, Puzzle, Table2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { FormRow, Select } from '@/components/ui/input'
 import { ErrorNote } from '@/components/ui/misc'
 import { Sheet } from '@/components/ui/sheet'
+import { extensionLabel, extensionRef, extensionsOfKind, findExtension, useExtensions } from '@/features/extensions/use-extensions'
+import { JsonField } from '@/features/flows/json-field'
 import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { api, ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
@@ -18,9 +20,17 @@ import { dateFields, fileFields, geoFields, groupFields, type Layout, LAYOUT_TYP
 
 export const LAYOUT_ICONS: Record<LayoutType, LucideIcon> = { table: Table2, cards: LayoutGrid, kanban: Columns3, calendar: CalendarDays, map: MapIcon }
 
-/** Buttons that switch layout; types the collection has no field for are disabled. */
+const switchClass = 'grid size-8 cursor-pointer place-items-center rounded text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40'
+
+/**
+ * Buttons that switch layout; types the collection has no field for are
+ * disabled. Layouts from enabled plugins follow the built-in ones.
+ */
 export function LayoutSwitcher({ collection, layout, onChange }: { collection: Collection; layout: Layout; onChange: (l: Layout) => void }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = i18n.resolvedLanguage ?? 'ar'
+  const extensions = extensionsOfKind(useExtensions().data, 'layout')
+  const preset = collection.meta?.layout
   return (
     <div role="radiogroup" aria-label={t('layouts.title')} className="inline-flex rounded-md border p-0.5">
       {LAYOUT_TYPES.map((type) => {
@@ -37,12 +47,29 @@ export function LayoutSwitcher({ collection, layout, onChange }: { collection: C
             title={next ? label : t(`layouts.unavailable_${type}`)}
             disabled={!next}
             onClick={() => next && onChange(next)}
-            className={cn(
-              'grid size-8 cursor-pointer place-items-center rounded text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40',
-              layout.type === type && 'bg-primary text-primary-foreground hover:text-primary-foreground',
-            )}
+            className={cn(switchClass, layout.type === type && 'bg-primary text-primary-foreground hover:text-primary-foreground')}
           >
             <Icon className="size-4" />
+          </button>
+        )
+      })}
+      {extensions.map((e) => {
+        const ref = extensionRef(e)
+        const on = layout.type === 'extension' && layout.extension === ref
+        const label = extensionLabel(e, locale)
+        const next: Layout = on ? layout : preset?.type === 'extension' && preset.extension === ref ? preset : { type: 'extension', extension: ref, options: {} }
+        return (
+          <button
+            key={ref}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            aria-label={label}
+            title={`${label} · ${t('extensions.from_plugin', { plugin: e.plugin })}`}
+            onClick={() => onChange(next)}
+            className={cn(switchClass, on && 'bg-primary text-primary-foreground hover:text-primary-foreground')}
+          >
+            <Puzzle className="size-4" />
           </button>
         )
       })}
@@ -71,7 +98,9 @@ export function LayoutOptions({ open, onClose, collection: c, layout, custom, on
   const { t } = useTranslation()
   const qc = useQueryClient()
   const platform = useIsPlatformAdmin()
+  const { data: extensions } = useExtensions()
   const shown = shownFields(c)
+  const ext = layout.type === 'extension' ? findExtension(extensions, layout.extension, 'layout') : undefined
   const save = useMutation({
     mutationFn: () => api.patch(`/admin/collections/${c.name}`, { meta: { ...c.meta, layout } }),
     onSuccess: async () => {
@@ -86,7 +115,7 @@ export function LayoutOptions({ open, onClose, collection: c, layout, custom, on
       open={open}
       onClose={onClose}
       title={t('layouts.options')}
-      description={t(`layouts.${layout.type}`)}
+      description={layout.type === 'extension' ? (ext ? extensionLabel(ext, locale) : layout.extension) : t(`layouts.${layout.type}`)}
       footer={
         <div className="flex w-full flex-wrap gap-2">
           {custom && <Button variant="outline" onClick={onReset}>{t('layouts.use_default')}</Button>}
@@ -150,6 +179,16 @@ export function LayoutOptions({ open, onClose, collection: c, layout, custom, on
               </Select>
             </FormRow>
             <FieldSelect label={t('layouts.card_title')} value={layout.title} options={shown} locale={locale} onChange={(v) => onChange({ ...layout, title: v })} />
+          </>
+        )}
+        {layout.type === 'extension' && (
+          <>
+            {ext && <p className="text-xs text-muted-foreground">{t('extensions.from_plugin', { plugin: ext.plugin })}</p>}
+            <FormRow label={t('extensions.options')} hint={t('extensions.options_hint')}>
+              <JsonField rows={8} value={layout.options ?? {}} onChange={(v) => {
+                if (v && typeof v === 'object' && !Array.isArray(v)) onChange({ ...layout, options: v as Record<string, unknown> })
+              }} />
+            </FormRow>
           </>
         )}
         {layout.type === 'map' && (

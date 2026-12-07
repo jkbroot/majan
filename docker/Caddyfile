@@ -29,8 +29,11 @@
 		defer
 		-Server
 		X-Content-Type-Options "nosniff"
-		X-Frame-Options "DENY"
-		Referrer-Policy "strict-origin-when-cross-origin"
+		# Set only when absent: the server's panel extension frames send
+		# their own (SAMEORIGIN, no-referrer, a sandbox CSP), and every other
+		# server response already carries DENY and no-referrer.
+		?X-Frame-Options "DENY"
+		?Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 		# Kept when the server sends a stricter policy of its own.
 		?Content-Security-Policy "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; frame-src 'self' http: https:; frame-ancestors 'none'; base-uri 'self'"

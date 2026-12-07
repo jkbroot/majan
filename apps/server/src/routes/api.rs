@@ -9,8 +9,8 @@ use laravel::prelude::*;
 use crate::http::guards::{AdminTokens, AppTokens};
 use crate::http::handlers::{
     access, admin_auth, app_auth, assets, assistant, bookmarks, branches, collections, email_auth, endpoints, files,
-    flows, graphql, insights, items, logs, mcp, mcp_oauth, notifications, oauth, oidc, panels, passkeys, plugins,
-    realtime, schema, settings, system, tenants, transfer, translations, uploads, users, ws,
+    flows, graphql, insights, items, logs, mcp, mcp_oauth, notifications, oauth, oidc, panel_extensions, panels,
+    passkeys, plugins, realtime, schema, settings, system, tenants, transfer, translations, uploads, users, ws,
 };
 
 /// Probes and metrics, outside the API group: no throttle, tenant resolution
@@ -28,6 +28,11 @@ pub fn root(route: &mut Router) {
     // Caddy's on-demand TLS check for tenant domains (not proxied publicly).
     route.get(crate::http::middleware::TLS_ASK_PATH, tenants::tls_ask);
 }
+
+/// Body limit of a plugin manifest upload.
+const PLUGIN_BODY_MB: usize = 8;
+/// Body limit of an imported template (it may carry plugins).
+const TEMPLATE_BODY_MB: usize = 16;
 
 pub fn routes(route: &mut Router) {
     route.get("/server/info", system::info);
@@ -124,14 +129,22 @@ pub fn routes(route: &mut Router) {
         route.get("/admin/flows/{key}/runs", flows::runs);
         route.get("/admin/plugins", plugins::index);
         route.get("/admin/plugins/{id}", plugins::show);
-        route.put("/admin/plugins/{id}", plugins::save);
+        // A manifest may hold 1.5 MiB of source (operations and panel), more once JSON-escaped.
+        route
+            .put("/admin/plugins/{id}", plugins::save)
+            .middleware(LimitBody::megabytes(PLUGIN_BODY_MB));
         route.patch("/admin/plugins/{id}", plugins::update);
         route.delete("/admin/plugins/{id}", plugins::destroy);
         route.post("/admin/plugins/{id}/operations/{op}/run", plugins::run);
+        route.get("/admin/extensions", panel_extensions::index);
         route.get("/admin/templates", plugins::templates_index);
         route.get("/admin/templates/export", plugins::templates_export);
-        route.post("/admin/templates/preview", plugins::templates_preview_body);
-        route.post("/admin/templates/apply", plugins::templates_apply_body);
+        route
+            .post("/admin/templates/preview", plugins::templates_preview_body)
+            .middleware(LimitBody::megabytes(TEMPLATE_BODY_MB));
+        route
+            .post("/admin/templates/apply", plugins::templates_apply_body)
+            .middleware(LimitBody::megabytes(TEMPLATE_BODY_MB));
         route.get("/admin/templates/{id}", plugins::templates_show);
         route.post("/admin/templates/{id}/preview", plugins::templates_preview);
         route.post("/admin/templates/{id}/apply", plugins::templates_apply);
@@ -300,6 +313,10 @@ pub fn routes(route: &mut Router) {
     route
         .get("/branding/logo/{key}", tenants::logo_show)
         .middleware(Throttle::per_minute(600).bucket("branding"));
+    // Panel extension frames: public (an iframe sends no token), sandboxed by their CSP.
+    route
+        .get("/extensions/{plugin}/{kind}/{name}", panel_extensions::frame)
+        .middleware(Throttle::per_minute(600).bucket("extensions"));
     // Share links: the token in `X-Majan-Share` names one item.
     route
         .get("/shared", items::shared_show)

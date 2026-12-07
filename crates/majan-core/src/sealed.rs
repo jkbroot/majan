@@ -133,6 +133,43 @@ fn walk(catalog: &Catalog, collection: &str, value: &mut Value, open: &dyn Fn(&s
     }
 }
 
+/// Removes every encrypted field from `value` (a row or a list of rows),
+/// following relation expansions like [`reveal`]: for readers that must
+/// never see them, plain or sealed (panel extensions).
+pub fn strip(catalog: &Catalog, collection: &str, value: &mut Value) {
+    strip_at(catalog, collection, value, 0);
+}
+
+fn strip_at(catalog: &Catalog, collection: &str, value: &mut Value, depth: usize) {
+    if depth > 2 * crate::query::MAX_RELATION_DEPTH {
+        return;
+    }
+    let Some(c) = catalog.get(collection) else {
+        return;
+    };
+    match value {
+        Value::Array(rows) => {
+            for r in rows {
+                strip_at(catalog, collection, r, depth);
+            }
+        }
+        Value::Object(row) => {
+            for f in &c.fields {
+                if f.kind == FieldType::Encrypted {
+                    row.remove(f.name.as_str());
+                } else if let Some(r) = &f.relation
+                    && let Some(v) = row.get_mut(f.name.as_str())
+                    && matches!(v, Value::Object(_) | Value::Array(_))
+                {
+                    let target = r.related().as_str().to_owned();
+                    strip_at(catalog, &target, v, depth + 1);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Opens the encrypted values of a stored row (e.g. a revision snapshot)
 /// so they can be written again as plain text.
 pub fn open_row(c: &Collection, row: &mut Map<String, Value>, open: &dyn Fn(&str) -> Option<String>) {
@@ -250,6 +287,22 @@ mod tests {
         assert_eq!(v[0]["team"]["code"], "two");
         assert_eq!(v[1]["secret"], Value::Null);
         assert_eq!(v[1]["team"], 4);
+    }
+
+    #[test]
+    fn strip_removes_nested_encrypted_fields() {
+        let mut cat = Catalog::new();
+        cat.insert("people".into(), coll());
+        cat.insert("teams".into(), teams());
+        let mut v = json!([
+            {"id": 1, "name": "a", "secret": "sealed:one", "team": {"id": 2, "code": "sealed:two"}},
+            {"id": 3, "secret": null, "team": 4}
+        ]);
+        strip(&cat, "people", &mut v);
+        assert_eq!(v, json!([{"id": 1, "name": "a", "team": {"id": 2}}, {"id": 3, "team": 4}]));
+        let mut one = json!({"id": 1, "secret": "x"});
+        strip(&cat, "people", &mut one);
+        assert_eq!(one, json!({"id": 1}));
     }
 
     struct Fake;

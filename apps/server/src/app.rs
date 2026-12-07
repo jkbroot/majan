@@ -2,7 +2,7 @@ use laravel::foundation::ApplicationBuilder;
 use laravel::http::middleware::{ConvertEmptyStringsToNull, Throttle, TrimStrings, TrustHosts};
 use laravel::{Application, model};
 
-use crate::http::middleware::{security_headers, tidy_input, trust_hosts};
+use crate::http::middleware::{extension_caller, security_headers, tidy_input, trust_hosts};
 use crate::services::observability::observe;
 use crate::models::User;
 use crate::routes;
@@ -54,7 +54,8 @@ pub fn configure() -> ApplicationBuilder {
                     .append(tidy_input)
                     .append(security_headers)
                     .append(Throttle::per_minute(per_minute))
-                    .append(crate::services::tenancy::resolve_tenant);
+                    .append(crate::services::tenancy::resolve_tenant)
+                    .append(extension_caller);
             });
         })
 }

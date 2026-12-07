@@ -5,7 +5,7 @@
  * majan-plugin install [--manifest file] [--url URL]   install on a server (token in MAJAN_TOKEN)
  */
 import { readFile, writeFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { buildManifest, install, type Manifest, type PluginDefinition, PluginError, runLocal } from './index.js'
@@ -43,9 +43,15 @@ async function main(argv: string[]): Promise<void> {
       const out = flag(args, '--out', 'plugin.json')
       const entry = resolve(args[0] ?? 'plugin.js')
       const mod = (await import(pathToFileURL(entry).href)) as { default?: PluginDefinition }
-      const manifest = buildManifest(mod.default as PluginDefinition)
+      const manifest = buildManifest(mod.default as PluginDefinition, { root: dirname(entry) })
       await writeFile(out, JSON.stringify(manifest, null, 2) + '\n')
-      console.log(`${manifest.id} ${manifest.version}: ${Object.keys(manifest.operations).length} operation(s) → ${out}`)
+      const p = manifest.panel
+      const ext = p ? Object.keys(p.interfaces ?? {}).length + Object.keys(p.layouts ?? {}).length + Object.keys(p.modules ?? {}).length : 0
+      console.log(
+        `${manifest.id} ${manifest.version}: ${Object.keys(manifest.operations).length} operation(s)` +
+          (ext ? `, ${ext} panel extension(s)` : '') +
+          ` → ${out}`,
+      )
       return
     }
     case 'run': {

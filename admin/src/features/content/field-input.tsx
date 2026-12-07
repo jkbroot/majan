@@ -4,6 +4,9 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
 import { FormRow, Input, Textarea } from '@/components/ui/input'
+import { ExtensionField } from '@/features/extensions/extension-field'
+import { interfaceRef } from '@/features/extensions/use-extensions'
+import { adminApi } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { interfaceOf, type ValueInterface } from '@/lib/interfaces'
 import { displayRow, fieldLabel, isFileField, label, useCollection } from '@/lib/schema'
@@ -73,8 +76,12 @@ function Control({ field, value, onChange, readonly, title, values }: {
 
   if (field.translations) return <TranslationsInput field={field} value={value} onChange={onChange} readonly={readonly} />
 
+  // An extension interface falls back to the type's default editor
+  // (`interfaceOf` ignores `ext:` ids); the app panel always uses that.
   const Editor = EDITORS[interfaceOf(field) as ValueInterface] ?? EDITORS.input
-  return <Editor field={field} value={value} onChange={onChange} readonly={readonly} values={values} title={title} />
+  const editor = <Editor field={field} value={value} onChange={onChange} readonly={readonly} values={values} title={title} />
+  if (interfaceRef(field) && adminApi()) return <ExtensionField field={field} value={value} onChange={onChange} readonly={readonly} fallback={editor} />
+  return editor
 }
 
 function TranslationsInput({ field, value, onChange, readonly }: { field: Field; value: unknown; onChange: (v: unknown) => void; readonly: boolean }) {

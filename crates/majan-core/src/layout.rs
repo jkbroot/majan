@@ -1,6 +1,8 @@
 //! How a collection's items are listed in the panel: a table, cards, a
 //! kanban board grouped by a choice field, a calendar by a date field, or a
-//! map by a geo point field.
+//! map by a geo point field. A plugin may add its own layouts
+//! (`{"type": "extension", "extension": "plugin.name", "options": {...}}`),
+//! which the panel draws in a sandboxed frame; they name no fields.
 //!
 //! The layout is part of the collection's `meta`, so only platform users set
 //! it. Each layout names fields of the collection; [`check`] makes sure they
@@ -8,6 +10,7 @@
 //! names right when the data model changes.
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::error::{CoreError, CoreResult};
 use crate::schema::{Collection, FieldType, Relation, FILES};
@@ -53,6 +56,17 @@ pub enum Layout {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
     },
+    /// A plugin's panel layout (`plugin.name`); `options` is an object the
+    /// extension reads. Whether the plugin has it is checked by the server.
+    Extension {
+        extension: String,
+        #[serde(default = "empty_object")]
+        options: Value,
+    },
+}
+
+fn empty_object() -> Value {
+    Value::Object(Default::default())
 }
 
 fn bad(msg: String) -> CoreError {
@@ -155,6 +169,13 @@ pub fn check(c: &Collection, layout: &Layout) -> CoreResult<()> {
                 shown(c, t)?;
             }
         }
+        Layout::Extension { extension, options } => {
+            crate::panel_ext::parse_reference(extension).map_err(|e| bad(e.to_string()))?;
+            if !options.is_object() {
+                return Err(bad("extension options must be an object".into()));
+            }
+            crate::panel_ext::check_options(options).map_err(|e| bad(e.to_string()))?;
+        }
     }
     Ok(())
 }
@@ -183,6 +204,8 @@ pub fn follow_rename(layout: &mut Layout, from: &str, to: &str) {
             swap(field);
             title.iter_mut().for_each(swap);
         }
+        // Names no fields of the collection.
+        Layout::Extension { .. } => {}
     }
 }
 
@@ -223,6 +246,7 @@ pub fn reconciled(c: &Collection, mut layout: Layout) -> Option<Layout> {
                 }
             }
         }
+        Layout::Extension { .. } => {}
     }
     check(c, &layout).is_ok().then_some(layout)
 }
@@ -314,6 +338,40 @@ mod tests {
         let mut t = layout(json!({"type": "table", "columns": ["a", "b"]}));
         follow_rename(&mut t, "b", "c");
         assert_eq!(t, layout(json!({"type": "table", "columns": ["a", "c"]})));
+    }
+
+    #[test]
+    fn extension_layouts() {
+        let mut c = posts();
+        let ext = layout(json!({"type": "extension", "extension": "demo.timeline", "options": {"field": "title"}}));
+        check(&c, &ext).unwrap();
+        // Options default to an empty object and are always written.
+        let bare = layout(json!({"type": "extension", "extension": "demo.timeline"}));
+        assert_eq!(
+            serde_json::to_value(&bare).unwrap(),
+            json!({"type": "extension", "extension": "demo.timeline", "options": {}})
+        );
+        check(&c, &bare).unwrap();
+        for bad in [
+            json!({"type": "extension", "extension": "demo"}),
+            json!({"type": "extension", "extension": "Demo.x"}),
+            json!({"type": "extension", "extension": "majan_x.y"}),
+            json!({"type": "extension", "extension": "demo.timeline", "options": [1]}),
+            json!({"type": "extension", "extension": "demo.timeline", "options": null}),
+            json!({"type": "extension", "extension": "demo.timeline", "options": {"x": "y".repeat(17 * 1024)}}),
+        ] {
+            assert!(check(&c, &layout(bad.clone())).is_err(), "{bad}");
+        }
+        assert!(serde_json::from_value::<Layout>(json!({"type": "extension"})).is_err());
+        assert!(serde_json::from_value::<Layout>(json!({"type": "extension", "extension": "a.b", "x": 1})).is_err());
+        // Renames and field deletes leave it alone.
+        let mut l = ext.clone();
+        follow_rename(&mut l, "title", "heading");
+        assert_eq!(l, ext);
+        c.meta.layout = Some(ext.clone());
+        c.fields.clear();
+        reconcile(&mut c);
+        assert_eq!(c.meta.layout, Some(ext));
     }
 
     #[test]

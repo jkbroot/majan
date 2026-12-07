@@ -110,6 +110,8 @@ export type Layout =
   | { type: 'kanban'; group: string; title?: string }
   | { type: 'calendar'; start: string; end?: string; title?: string }
   | { type: 'map'; field: string; title?: string }
+  /** A layout from a plugin (`plugin.name`), shown in a sandboxed frame. */
+  | { type: 'extension'; extension: string; options?: Record<string, unknown> }
 
 export interface Collection {
   name: string

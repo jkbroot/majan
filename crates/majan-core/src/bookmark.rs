@@ -238,6 +238,10 @@ pub fn check(c: &Collection, name: &str, view: &View) -> CoreResult<()> {
         }
     }
     if let Some(l) = &view.layout {
+        // Extension layouts are set only by platform admins, on the collection.
+        if matches!(l, Layout::Extension { .. }) {
+            return Err(bad("a saved view cannot use an extension layout".into()));
+        }
         layout::check(c, l)?;
     }
     Ok(())
@@ -372,6 +376,10 @@ mod tests {
         .is_err());
         assert!(check(&c, "v", &with(json!({"search": "x".repeat(MAX_SEARCH + 1)}))).is_err());
         assert!(serde_json::from_value::<View>(json!({"columns": []})).is_err());
+        assert!(
+            check(&c, "v", &with(json!({"layout": {"type": "extension", "extension": "demo.timeline"}}))).is_err(),
+            "extension layouts belong to the collection"
+        );
     }
 
     #[test]

@@ -227,9 +227,13 @@ impl Template {
         Ok(())
     }
 
-    /// Plugin ids referenced by flow steps and endpoints.
+    /// Plugin ids referenced by flow steps, endpoints and panel extensions
+    /// the collections use (`ext:` interfaces, extension layouts).
     pub fn plugin_references(&self) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
+        for c in &self.collections {
+            out.extend(crate::panel_ext::plugins_used(c));
+        }
         for f in &self.flows {
             for node in f.nodes.values() {
                 if let Operation::Plugin { plugin, .. } = &node.operation {
@@ -765,6 +769,30 @@ mod tests {
         assert!(p.conflicts.iter().any(|c| c.contains("products")), "{p:?}");
         assert!(p.missing.iter().any(|m| m.contains("flows")), "{p:?}");
         assert!(p.warnings.iter().any(|w| w.contains("anyone")), "{p:?}");
+    }
+
+    #[test]
+    fn panel_extension_references_need_their_plugin() {
+        let mut t = builtin().into_iter().find(|t| t.id == "store").unwrap();
+        t.collections[0].fields[0].meta.interface = Some("ext:demo.stars".into());
+        let ex = Existing {
+            locales: vec!["ar".into(), "en".into()],
+            features: vec!["flows".into(), "dashboards".into()],
+            ..Default::default()
+        };
+        assert!(t.plugin_references().contains("demo"));
+        assert!(t.preview(&ex).missing.iter().any(|m| m.contains("`demo`")));
+        // Shipped with the template, it is not missing; the reference is carried as is.
+        t.plugins.push(
+            serde_json::from_value(serde_json::json!({
+                "id": "demo", "version": "1.0.0",
+                "panel": {"interfaces": {"stars": {"label": {"en": "Stars"}, "types": ["string"], "source": "x"}}}
+            }))
+            .unwrap(),
+        );
+        assert!(!t.preview(&ex).missing.iter().any(|m| m.contains("`demo`")));
+        let back: Template = serde_json::from_value(serde_json::to_value(&t).unwrap()).unwrap();
+        assert_eq!(back.collections[0].fields[0].meta.interface.as_deref(), Some("ext:demo.stars"));
     }
 
     fn role(scope: &str, name: &str, parent: Option<&str>) -> TemplateRole {

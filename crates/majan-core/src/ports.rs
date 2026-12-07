@@ -6,7 +6,6 @@
 
 use serde_json::Value;
 
-use crate::ddl::SchemaPlan;
 use crate::permission::Rule;
 use crate::query::Compiled;
 use crate::schema::Collection;
@@ -19,8 +18,8 @@ pub type PortResult<T> = Result<T, PortError>;
 pub trait SchemaRepository: Send + Sync {
     fn list(&self) -> impl Future<Output = PortResult<Vec<Collection>>> + Send;
     fn find(&self, name: &str) -> impl Future<Output = PortResult<Option<Collection>>> + Send;
-    /// Runs the plan's DDL and stores/removes definitions in one transaction.
-    fn apply(&self, plan: &SchemaPlan) -> impl Future<Output = PortResult<()>> + Send;
+    // Changes go through the server's `Engine::edit`, which plans under the
+    // schema lock and runs every check (adopted tables, panel extensions).
 }
 
 /// Runs compiled statements that return a JSON array of rows.

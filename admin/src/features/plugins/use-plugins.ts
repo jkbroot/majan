@@ -13,6 +13,23 @@ export interface PluginOperation {
   timeout_ms?: number | null
 }
 
+export interface PanelEntry {
+  label?: Record<string, string>
+  /** Interfaces: the field types they fit. */
+  types?: string[]
+  /** Modules: a lucide icon name. */
+  icon?: string | null
+  source?: string
+}
+
+/** Panel extensions a plugin brings, and the collections they may touch. */
+export interface PluginPanel {
+  access?: { read?: string[]; write?: string[] }
+  interfaces?: Record<string, PanelEntry>
+  layouts?: Record<string, PanelEntry>
+  modules?: Record<string, PanelEntry>
+}
+
 export interface Plugin {
   format?: number
   id: string
@@ -21,6 +38,7 @@ export interface Plugin {
   description?: Record<string, string>
   author?: string | null
   operations: Record<string, PluginOperation>
+  panel?: PluginPanel | null
 }
 
 export interface InstalledPlugin {

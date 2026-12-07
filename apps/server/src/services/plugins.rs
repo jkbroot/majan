@@ -2,9 +2,11 @@
 //!
 //! A plugin operation runs in the flow script sandbox with only its
 //! validated input; it never reads data, the run context or secrets.
+//! Panel extensions run only in sandboxed frames (`panel_extensions`).
 
 use majan_core::endpoint::Handler;
 use majan_core::flow::Operation;
+use majan_core::panel_ext;
 use majan_core::plugin::Plugin;
 use serde_json::{Value, json};
 use sqlx::Row;
@@ -61,17 +63,50 @@ pub async fn load(engine: &Engine, id: &str) -> laravel::Result<Option<Installed
     }
 }
 
+/// Uses of the plugin's panel entries in the data model, read in `tx`.
+async fn panel_uses_in(
+    tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
+    id: &str,
+) -> laravel::Result<Vec<panel_ext::Use>> {
+    let rows: Vec<sqlx::types::Json<majan_core::schema::Collection>> =
+        sqlx::query_scalar("SELECT definition FROM majan_collections ORDER BY name")
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(db)?;
+    Ok(rows
+        .iter()
+        .flat_map(|c| panel_ext::uses(&c.0))
+        .filter(|u| u.reference().plugin == id)
+        .collect())
+}
+
+/// A transaction holding the data-model lock, so no field or layout starts
+/// using a plugin's panel entry while it is upgraded or removed.
+async fn locked(engine: &Engine) -> laravel::Result<sqlx::Transaction<'static, sqlx::Postgres>> {
+    let mut tx = engine.pool().begin().await.map_err(db)?;
+    super::engine::lock_schema(&mut tx)
+        .await
+        .map_err(|e| laravel::Error::msg(e.to_string()))?;
+    Ok(tx)
+}
+
 /// Installs or upgrades a plugin (validated first). Keeps its enabled state.
 pub async fn save(engine: &Engine, plugin: &Plugin) -> laravel::Result<()> {
     plugin.validate().map_err(crate::http::error::core)?;
     // An upgrade must keep the operations flows and endpoints still use.
-    for (_, op) in references(engine, &plugin.id).await? {
+    for (_, op) in operation_references(engine, &plugin.id).await? {
         if !plugin.operations.contains_key(&op) {
             return Err(laravel::abort_with(
                 422,
                 format!("operation `{op}` is still used; keep it or remove its uses first"),
             ));
         }
+    }
+    let mut tx = locked(engine).await?;
+    // ...and the panel entries fields and layouts use, still fitting them.
+    for u in panel_uses_in(&mut tx, &plugin.id).await? {
+        panel_ext::check_use(&u, plugin.panel.as_ref())
+            .map_err(|e| laravel::abort_with(422, format!("{e}; keep it or remove its uses first")))?;
     }
     sqlx::query(
         "INSERT INTO majan_plugins (id, version, definition, created_at, updated_at) VALUES ($1, $2, $3, now(), now())
@@ -80,9 +115,10 @@ pub async fn save(engine: &Engine, plugin: &Plugin) -> laravel::Result<()> {
     .bind(&plugin.id)
     .bind(&plugin.version)
     .bind(sqlx::types::Json(plugin))
-    .execute(engine.pool())
+    .execute(&mut *tx)
     .await
     .map_err(db)?;
+    tx.commit().await.map_err(db)?;
     Ok(())
 }
 
@@ -96,9 +132,12 @@ pub async fn set_enabled(engine: &Engine, id: &str, enabled: bool) -> laravel::R
     Ok(done.rows_affected() == 1)
 }
 
-/// Removes a plugin no flow or endpoint uses.
+/// Removes a plugin no flow, endpoint, field or collection layout uses.
+/// Disabling stays allowed: the panel falls back to its own editors.
 pub async fn delete(engine: &Engine, id: &str) -> laravel::Result<bool> {
-    let used = references(engine, id).await?;
+    let mut tx = locked(engine).await?;
+    let mut used = operation_references(engine, id).await?;
+    used.extend(panel_uses_in(&mut tx, id).await?.iter().map(describe));
     if !used.is_empty() {
         let names: Vec<String> = used.into_iter().map(|(who, op)| format!("{who} ({op})")).collect();
         return Err(laravel::abort_with(
@@ -108,14 +147,30 @@ pub async fn delete(engine: &Engine, id: &str) -> laravel::Result<bool> {
     }
     let done = sqlx::query("DELETE FROM majan_plugins WHERE id = $1")
         .bind(id)
-        .execute(engine.pool())
+        .execute(&mut *tx)
         .await
         .map_err(db)?;
+    tx.commit().await.map_err(db)?;
     Ok(done.rows_affected() == 1)
 }
 
-/// `(user, operation)` pairs: flows (`flow:key`) and endpoints (`endpoint:key`) using the plugin.
+/// `(user, what)` for a panel use: `("field:posts.rating", "interface:stars")`.
+fn describe(u: &panel_ext::Use) -> (String, String) {
+    (u.by(), format!("{}:{}", u.kind().as_str(), u.reference().name))
+}
+
+/// `(user, what)` pairs: flows (`flow:key`) and endpoints (`endpoint:key`)
+/// with the operation they run, fields (`field:collection.field`) and
+/// collection layouts (`layout:collection`) with the panel entry they use
+/// (`interface:name`, `layout:name`).
 pub async fn references(engine: &Engine, id: &str) -> laravel::Result<Vec<(String, String)>> {
+    let mut out = operation_references(engine, id).await?;
+    out.extend(super::panel_extensions::uses_of(engine, id).await?.iter().map(describe));
+    Ok(out)
+}
+
+/// `(user, operation)` pairs: flows (`flow:key`) and endpoints (`endpoint:key`) using the plugin.
+pub async fn operation_references(engine: &Engine, id: &str) -> laravel::Result<Vec<(String, String)>> {
     let mut out = Vec::new();
     for rec in super::flows::load_all(engine).await? {
         for node in rec.flow.nodes.values() {

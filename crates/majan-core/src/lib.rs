@@ -23,7 +23,8 @@
 //! - [`webauthn`]    passkeys: CBOR/COSE parsing and the relying-party ceremony checks
 //! - [`flow`]        durable automation graphs
 //! - [`bookmark`]    saved views of a collection (filter, sort, search, layout) and who sees them
-//! - [`layout`]      how the panel lists a collection (table, cards, kanban, calendar)
+//! - [`layout`]      how the panel lists a collection (table, cards, kanban, calendar, extension)
+//! - [`panel_ext`]   panel extensions of plugins (interfaces, layouts, modules) and references to them
 //! - [`panel`]       the app panel: navigation, resources and dashboards, and what each viewer sees
 //! - [`graphql`]     the GraphQL schema a caller gets, and selections as read queries
 //! - [`endpoint`]    custom API endpoints defined from the panel
@@ -68,6 +69,7 @@ pub mod naming;
 pub mod oidc;
 pub mod oauth;
 pub mod panel;
+pub mod panel_ext;
 pub mod openapi;
 pub mod permission;
 pub mod plugin;
