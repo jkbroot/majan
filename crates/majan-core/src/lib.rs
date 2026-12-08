@@ -14,7 +14,6 @@
 //! - [`query`]       a read query and its compilation to SQL through a [`dialect::Dialect`]
 //! - [`dialect`]     SQL dialects (open for extension: add MySQL/SQLite without touching the compiler)
 //! - [`permission`]  role-based + row-level + field-level access control
-//! - [`tenancy`]     single / multi-tenant strategies
 //! - [`install`]     the install profile chosen by the user when bootstrapping a project
 //! - [`dashboard`]   dynamic dashboard widgets compiled to safe aggregate queries
 //! - [`access`]      access policies, roles with inheritance, user policies
@@ -47,7 +46,6 @@ pub mod dialect;
 pub mod endpoint;
 pub mod error;
 pub mod bookmark;
-pub mod branding;
 pub mod channel;
 pub mod collab;
 pub mod filter;
@@ -91,7 +89,6 @@ pub mod sms;
 pub mod script;
 pub mod storage;
 pub mod template;
-pub mod tenancy;
 pub mod translation;
 pub mod typegen;
 pub mod totp;

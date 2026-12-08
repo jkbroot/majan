@@ -12,7 +12,7 @@ async fn export(
     id: i64,
     engine: Inject<Engine>,
 ) -> laravel::Result<()> {
-    let Some(data) = user_data::export(&engine, id, None).await? else {
+    let Some(data) = user_data::export(&engine, id).await? else {
         return Err(laravel::Error::msg(format!("no app user {id}")));
     };
     println!(
@@ -39,7 +39,7 @@ async fn forget(
             "this deletes the user for good; run again with --force",
         ));
     }
-    if !user_data::forget(&engine, id, None).await? {
+    if !user_data::forget(&engine, id).await? {
         return Err(laravel::Error::msg(format!("no app user {id}")));
     }
     println!("app user {id} forgotten");

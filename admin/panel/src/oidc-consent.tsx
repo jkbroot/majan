@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import { ErrorNote } from '@/components/ui/misc'
-import { api, ApiError, auth } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 
 import { useAppAuth } from './auth'
 import { LoginPage, PreferenceButtons } from './login-page'
@@ -19,7 +19,6 @@ interface Info {
   scopes: string[]
   trusted: boolean
   login: boolean
-  tenant: string | null
 }
 
 const requestId = () => new URLSearchParams(window.location.search).get('request') ?? ''
@@ -34,8 +33,6 @@ export function OidcConsent() {
     retry: false,
     staleTime: Infinity,
   })
-  // Header tenancy: sign in to the app's own tenant.
-  if (info.data?.tenant && auth.tenant !== info.data.tenant) auth.setTenant(info.data.tenant)
   // prompt=login: sign in again, once per request.
   const forced = useRef(false)
   useEffect(() => {
@@ -72,7 +69,6 @@ export function OidcConsent() {
   if (!user) return <LoginPage notice={t('oidc_consent.sign_in_for', { app: d.client_name })} />
 
   const error = decide.error
-  const other = error instanceof ApiError && error.status === 403
   return (
     <main className="flex min-h-dvh flex-col">
       <div className="flex justify-end p-4"><PreferenceButtons /></div>
@@ -93,13 +89,12 @@ export function OidcConsent() {
           <p className="mb-6 text-xs text-muted-foreground">{t('oidc_consent.goes_to')} <span dir="ltr" className="font-mono">{d.redirect_host}</span></p>
           {error && (
             <div className="mb-4">
-              <ErrorNote>{other ? t('oidc_consent.other_workspace') : error instanceof ApiError ? error.message : String(error)}</ErrorNote>
+              <ErrorNote>{error instanceof ApiError ? error.message : String(error)}</ErrorNote>
             </div>
           )}
           <div className="flex flex-wrap justify-end gap-2">
-            {other && <Button variant="ghost" onClick={logout}>{t('oidc_consent.switch')}</Button>}
             <Button variant="outline" disabled={decide.isPending} onClick={() => decide.mutate(false)}>{t('oidc_consent.deny')}</Button>
-            <Button disabled={decide.isPending || other} onClick={() => decide.mutate(true)}>{t('oidc_consent.allow')}</Button>
+            <Button disabled={decide.isPending} onClick={() => decide.mutate(true)}>{t('oidc_consent.allow')}</Button>
           </div>
         </div>
       </div>

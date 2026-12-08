@@ -3,17 +3,16 @@
 //!
 //! - The token comes in the first message, never in the URL; the endpoint
 //!   fixes its kind (panel or app). Authentication runs the same guards as a
-//!   request, so expiry, disabled accounts, panel access, 2FA facts and the
-//!   tenant rules apply. The socket task shares the upgrade request's
-//!   context, which holds the tenant scope the guard pinned.
-//! - Every few minutes the token, the account, the tenant and the access are
-//!   checked again; a failure closes the connection.
+//!   request, so expiry, disabled accounts, panel access and 2FA facts
+//!   apply. The socket task shares the upgrade request's context.
+//! - Every few minutes the token, the account and the access are checked
+//!   again; a failure closes the connection.
 //! - Item events go through `Audience::view` (what the principal may read),
 //!   and a subscription filter is evaluated as the principal, so it can only
 //!   narrow what the connection hears.
 //! - Channels are deny by default (`majan_core::channel`); broadcasts and
-//!   presence carry data, so they reach only connections of exactly the same
-//!   tenant. They travel over Redis, so every server process takes part.
+//!   presence reach only connections that joined the channel. They travel
+//!   over Redis, so every server process takes part.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -36,7 +35,6 @@ use super::access::{self, Access};
 use super::data::DataService;
 use super::engine::{self, Engine};
 use super::realtime::{self, Audience};
-use super::tenancy;
 
 /// Channel data must not reach another install that shares the Redis
 /// server, so the bus and presence keys carry an id derived from `APP_KEY`.
@@ -64,8 +62,6 @@ pub enum Kind {
 /// A broadcast or presence change, as published on Redis.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Envelope {
-    /// The sender's tenant; delivered only to connections of the same one.
-    tenant: Option<i64>,
     channel: String,
     /// Connection id of the sender (never echoed back to it).
     from: String,
@@ -202,11 +198,8 @@ fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
-fn presence_key(tenant: Option<i64>, channel: &str) -> String {
-    match tenant {
-        Some(t) => format!("majan:{}:presence:{t}:{channel}", install()),
-        None => format!("majan:{}:presence:p:{channel}", install()),
-    }
+fn presence_key(channel: &str) -> String {
+    format!("majan:{}:presence:{channel}", install())
 }
 
 fn sender_of(p: &Principal) -> Value {
@@ -256,7 +249,6 @@ struct Session {
     principal: Principal,
     access: Access,
     audience: Audience,
-    tenant: Option<i64>,
     token: Option<String>,
 }
 
@@ -337,30 +329,7 @@ impl Conn {
         Ok(principal)
     }
 
-    async fn open_session(&mut self, token: Option<String>, tenant: Option<String>) -> laravel::Result<()> {
-        if let Some(slug) = tenant {
-            // The scope is fixed by the first authentication (channels and
-            // presence are keyed by it).
-            if self.session.is_some() {
-                return Err(laravel::abort_with(
-                    400,
-                    "the tenant cannot change on an open connection",
-                ));
-            }
-            if !tenancy::shared() {
-                return Err(laravel::abort_with(400, "this install has no tenants"));
-            }
-            let id = tenancy::lookup(&slug)
-                .await?
-                .ok_or_else(|| laravel::abort_with(404, "unknown tenant"))?;
-            match tenancy::requested() {
-                Some(asked) if asked != id => {
-                    return Err(laravel::abort_with(400, "a different tenant was already requested"));
-                }
-                Some(_) => {}
-                None => tenancy::set_requested(id),
-            }
-        }
+    async fn open_session(&mut self, token: Option<String>) -> laravel::Result<()> {
         let principal = self.authenticate(token.as_deref()).await?;
         if let Some(old) = &self.session
             && (old.principal.id() != principal.id()
@@ -369,32 +338,20 @@ impl Conn {
             return Err(laravel::abort_with(403, "a connection cannot change accounts"));
         }
         let access = access::resolve(self.engine()?, &principal, Some(&self.ip)).await?;
-        let tenant = tenancy::current_tenant();
-        let audience = Audience::new(&principal, &access, tenant);
+        let audience = Audience::new(&principal, &access);
         self.session = Some(Session {
             principal,
             access,
             audience,
-            tenant,
             token,
         });
         Ok(())
     }
 
-    /// The re-check: token, account, tenant and access as they are now.
+    /// The re-check: token, account and access as they are now.
     async fn recheck(&mut self) -> laravel::Result<Vec<Value>> {
         let token = self.session.as_ref().and_then(|s| s.token.clone());
-        self.open_session(token, None).await?;
-        if let Some(t) = self.session.as_ref().and_then(|s| s.tenant) {
-            let active: Option<bool> = sqlx::query_scalar("SELECT active FROM majan_tenants WHERE id = $1")
-                .bind(t)
-                .fetch_optional(self.engine()?.pool())
-                .await
-                .map_err(|e| laravel::Error::msg(e.to_string()))?;
-            if active != Some(true) {
-                return Err(laravel::abort_with(403, "the tenant is not active"));
-            }
-        }
+        self.open_session(token).await?;
         // Drop what is no longer allowed.
         let mut notices = Vec::new();
         let uids: Vec<String> = self.subs.keys().cloned().collect();
@@ -465,9 +422,9 @@ impl Conn {
     async fn handle(&mut self, msg: ClientMessage) -> laravel::Result<(Flow, Vec<Value>)> {
         let mut out = Vec::new();
         match msg {
-            ClientMessage::Auth { access_token, tenant } => {
+            ClientMessage::Auth { access_token } => {
                 // A later `auth` refreshes the token of the same account.
-                if let Err(e) = self.open_session(access_token, tenant).await {
+                if let Err(e) = self.open_session(access_token).await {
                     out.push(json!({ "type": "auth", "status": "error", "error": message_of(&e) }));
                     return Ok((Flow::Close(close::AUTH, "authentication failed"), out));
                 }
@@ -544,7 +501,6 @@ impl Conn {
                 } else {
                     let s = self.session.as_ref().expect("authenticated");
                     let env = Envelope {
-                        tenant: s.tenant,
                         channel: channel.clone(),
                         from: self.id.clone(),
                         body: Body::Broadcast {
@@ -612,8 +568,7 @@ impl Conn {
 
     /// Stores (refreshes) this connection's presence entry in `channel`.
     async fn beat(&self, channel: &str) -> laravel::Result<()> {
-        let tenant = self.session.as_ref().and_then(|s| s.tenant);
-        let key = presence_key(tenant, channel);
+        let key = presence_key(channel);
         let mut entry = self.member(channel);
         entry["at"] = json!(now_secs());
         redis::hset(&key, self.id.clone(), entry.to_string()).await?;
@@ -622,9 +577,7 @@ impl Conn {
     }
 
     async fn announce(&self, channel: &str, event: &str) {
-        let tenant = self.session.as_ref().and_then(|s| s.tenant);
         let env = Envelope {
-            tenant,
             channel: channel.to_owned(),
             from: self.id.clone(),
             body: Body::Presence {
@@ -639,8 +592,7 @@ impl Conn {
         if self.tracked.remove(channel).is_none() {
             return;
         }
-        let tenant = self.session.as_ref().and_then(|s| s.tenant);
-        if let Err(e) = redis::hdel(presence_key(tenant, channel), self.id.clone()).await {
+        if let Err(e) = redis::hdel(presence_key(channel), self.id.clone()).await {
             tracing::warn!(error = %e, "presence unavailable");
         }
         self.announce(channel, "leave").await;
@@ -653,8 +605,7 @@ impl Conn {
 
     /// Members present in `channel` now (live entries only).
     async fn members(&self, channel: &str) -> Vec<Value> {
-        let tenant = self.session.as_ref().and_then(|s| s.tenant);
-        let key = presence_key(tenant, channel);
+        let key = presence_key(channel);
         let Ok(stored) = redis::hgetall(&key).await else {
             return vec![];
         };
@@ -722,9 +673,9 @@ impl Conn {
     }
 
     fn deliver_envelope(&self, env: &Envelope) -> Option<Value> {
-        let session = self.session.as_ref()?;
-        // Exact tenant match: channel data never crosses tenants.
-        if env.tenant != session.tenant || env.from == self.id || !self.joined.contains(&env.channel) {
+        // Only authenticated connections hear channels.
+        self.session.as_ref()?;
+        if env.from == self.id || !self.joined.contains(&env.channel) {
             return None;
         }
         Some(match &env.body {

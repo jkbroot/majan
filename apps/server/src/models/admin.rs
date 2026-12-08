@@ -17,8 +17,6 @@ pub struct Admin {
     /// Role name from `majan_roles` (panel scope).
     pub role: String,
     pub super_admin: bool,
-    /// `None` = platform admin; otherwise the tenant this admin belongs to.
-    pub tenant_id: Option<i64>,
     pub locale: String,
     pub theme: String,
     pub active: bool,

@@ -8,8 +8,8 @@ import { Dialog } from '@/components/ui/dialog'
 import { FormRow, Input, Select } from '@/components/ui/input'
 import { ErrorNote } from '@/components/ui/misc'
 import type { AccessData } from '@/features/access/use-access'
-import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { api, ApiError } from '@/lib/api'
+import { useIsSuperAdmin } from '@/providers/auth'
 
 import type { Bookmark, BookmarkScope, BookmarkView } from './bookmarks'
 import { useBookmarkMutations } from './bookmarks'
@@ -24,16 +24,16 @@ export function SaveViewDialog({ open, onClose, collection, view, editing, onSav
   onSaved: (b: Bookmark) => void
 }) {
   const { t } = useTranslation()
-  const platform = useIsPlatformAdmin()
+  const superAdmin = useIsSuperAdmin()
   const { create, update } = useBookmarkMutations()
   const [name, setName] = useState(editing?.name ?? '')
   const [scope, setScope] = useState<BookmarkScope>('personal')
   const [role, setRole] = useState('')
-  // Only platform admins share views, and only they may read the roles.
+  // Only super admins share views, and only they may read the roles.
   const access = useQuery({
     queryKey: ['access'],
     queryFn: () => api.get<{ data: AccessData }>('/admin/access').then((r) => r.data),
-    enabled: platform && open && !editing,
+    enabled: superAdmin && open && !editing,
   })
   const roles = access.data?.roles.panel ?? []
   const busy = create.isPending || update.isPending
@@ -64,11 +64,11 @@ export function SaveViewDialog({ open, onClose, collection, view, editing, onSav
           <Input autoFocus dir="auto" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder={t('bookmarks.name_placeholder')} />
         </FormRow>
         {!editing && (
-          <FormRow label={t('bookmarks.shared_with')} hint={platform ? undefined : t('bookmarks.personal_hint')}>
-            <Select value={scope} disabled={!platform} onChange={(e) => setScope(e.target.value as BookmarkScope)}>
+          <FormRow label={t('bookmarks.shared_with')} hint={superAdmin ? undefined : t('bookmarks.personal_hint')}>
+            <Select value={scope} disabled={!superAdmin} onChange={(e) => setScope(e.target.value as BookmarkScope)}>
               <option value="personal">{t('bookmarks.scopes.personal')}</option>
-              {platform && <option value="role">{t('bookmarks.scopes.role')}</option>}
-              {platform && <option value="everyone">{t('bookmarks.scopes.everyone')}</option>}
+              {superAdmin && <option value="role">{t('bookmarks.scopes.role')}</option>}
+              {superAdmin && <option value="everyone">{t('bookmarks.scopes.everyone')}</option>}
             </Select>
           </FormRow>
         )}

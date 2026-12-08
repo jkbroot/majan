@@ -9,7 +9,6 @@
 //! and adopting again picks up its changes.
 //!
 //! Phase 1 limits:
-//! - single-tenant installs only (the server refuses the others);
 //! - a table needs a one-column integer primary key named `id` with a default;
 //! - columns of types without a field type are left out (reported);
 //! - a foreign key becomes an m2o only when it is one column pointing at `id`
@@ -214,12 +213,6 @@ fn table_problem(t: &DbTable) -> Option<Why> {
         return Some(why(
             "id_default",
             "`id` needs a default (serial or identity)",
-        ));
-    }
-    if t.columns.iter().any(|c| c.name == "tenant_id") {
-        return Some(why(
-            "tenant_column",
-            "a `tenant_id` column is reserved for Majan's own tenancy",
         ));
     }
     None

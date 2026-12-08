@@ -9,7 +9,7 @@ use laravel::http::Redirect;
 use laravel::prelude::*;
 
 use crate::services::engine::Engine;
-use crate::services::{assets, files, settings, tenancy};
+use crate::services::{assets, files, settings};
 
 #[laravel::query]
 pub struct AssetQuery {
@@ -41,9 +41,8 @@ pub async fn show(engine: Inject<Engine>, Params(id): Params<i64>, Query(q): Que
     let signed = matches!((q.expires, q.sig.as_deref()), (Some(e), Some(s)) if assets::verify(id, e, s));
     let row = if signed {
         // The signature was issued to someone allowed to see the file.
-        tenancy::with_scope(Some(tenancy::Scope::Platform), files::find(&engine, id)).await?
+        files::find(&engine, id).await?
     } else {
-        tenancy::for_app(None)?;
         files::find(&engine, id).await?.filter(|f| f.visibility == "public")
     };
     // Private files without a valid signature look missing.

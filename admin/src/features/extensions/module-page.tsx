@@ -1,5 +1,5 @@
 // A module from a plugin at `/x/:plugin/:name/*`, in a full-height frame. It
-// needs no platform rights: the server's policies limit what its requests read.
+// needs no super admin rights: the server's policies limit what its requests read.
 import { Puzzle } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useParams } from 'react-router'

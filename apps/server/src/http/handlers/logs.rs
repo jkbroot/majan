@@ -1,5 +1,4 @@
-//! `/admin/logs`: the request log, for platform super admins only. Rows span
-//! every tenant, so tenant admins cannot read them.
+//! `/admin/logs`: the request log, for super admins only.
 use laravel::prelude::*;
 use serde_json::{Value, json};
 use sqlx::AssertSqlSafe;
@@ -77,7 +76,7 @@ pub async fn index(
 
     let data: sqlx::types::Json<Value> = sqlx::query_scalar(AssertSqlSafe(format!(
         "SELECT COALESCE(json_agg(t), '[]'::json) FROM (
-           SELECT id, created_at, method, route, status, duration_ms, actor, tenant_id, ip, request_id
+           SELECT id, created_at, method, route, status, duration_ms, actor, ip, request_id
            FROM majan_request_logs WHERE {FILTER} ORDER BY created_at DESC, id DESC LIMIT $7 OFFSET $8) t"
     )))
     .bind(status.map(|s| s.0))

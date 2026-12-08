@@ -45,7 +45,7 @@ const { posts } = await majan.graphql<{ posts: Post[] }>(
 Types generated from the data model: one interface per collection and a
 `Schema` map. Get them with `majan types:generate --out src/majan.d.ts` on the
 server, from **Download types** on the panel's data model page, or from
-`GET /api/v1/admin/types.ts` (platform admins). Then pass `Schema` to the client:
+`GET /api/v1/admin/types.ts` (super admins). Then pass `Schema` to the client:
 
 ```ts
 import type { Schema } from './majan'
@@ -83,8 +83,6 @@ await majan.auth.passkeys.login()                 // signs in; the browser offer
 const keys = await majan.auth.passkeys.list()
 await majan.auth.passkeys.remove(keys[0].id)
 ```
-
-Multi-tenant installs: pass `tenant: 'acme'` to `createClient` (sent as `X-Tenant`).
 
 Use `apiKey` only on servers. Errors are `MajanError` with `status`, `message` and `body`.
 
@@ -135,7 +133,7 @@ sub.close()
 Channels carry messages between clients without a database write: broadcast
 and presence. A channel is closed unless a policy grants it (`read` to join,
 `publish` to broadcast and share presence; patterns like `room.*` and
-`inbox.{user}`), and channels never cross tenants. The server stamps each
+`inbox.{user}`). The server stamps each
 message with its sender.
 
 ```ts

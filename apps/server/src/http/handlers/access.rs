@@ -6,11 +6,13 @@ use crate::models::Admin;
 use crate::services::access::{self, PolicyInput, RoleInput};
 use crate::services::engine::Engine;
 
-/// Platform-wide configuration (data model, flows, endpoints, policies,
-/// tenants): super admins without a tenant. Same as `require_super` in
-/// single-tenant installs.
+/// Platform configuration (data model, flows, endpoints, policies): super
+/// admins only.
 pub fn require_platform(admin: &Admin) -> laravel::Result<()> {
-    crate::services::tenancy::require_platform(admin.super_admin, admin.tenant_id)
+    if !admin.super_admin {
+        laravel::abort!(403, "only super admins can do this");
+    }
+    Ok(())
 }
 
 pub fn require_super(admin: &Admin) -> laravel::Result<()> {

@@ -31,7 +31,6 @@ impl RequestGuard for AdminTokens {
         .map_err(|e| laravel::Error::msg(e.to_string()))?;
         let Some((id, two_factor)) = row else { return Ok(None) };
         let Some(admin) = Admin::find(id).await?.filter(|a| a.active) else { return Ok(None) };
-        crate::services::tenancy::for_admin(admin.tenant_id)?;
         crate::services::observability::set_actor(format!("admin:{}", admin.id));
         // Read by policy guard-rails (enforce_2fa); hidden values never reach logs.
         laravel::context::add_hidden("majan.two_factor", two_factor);
@@ -66,13 +65,9 @@ impl RequestGuard for AppTokens {
             let Some(id) = id else { return Ok(None) };
             User::find(id).await?.filter(|u| u.active)
         };
-        // A user of another tenant is not signed in here.
-        match user {
-            Some(u) if crate::services::tenancy::for_app(u.tenant_id)? => {
-                crate::services::observability::set_actor(format!("user:{}", u.id));
-                Ok(Some(u))
-            }
-            _ => Ok(None),
+        if let Some(u) = &user {
+            crate::services::observability::set_actor(format!("user:{}", u.id));
         }
+        Ok(user)
     }
 }

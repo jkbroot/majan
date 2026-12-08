@@ -76,66 +76,16 @@ fn bind_all<'q>(mut q: Q<'q>, binds: &'q [Value]) -> Q<'q> {
     q
 }
 
-/// Opens a transaction scoped for Row-Level Security, or `None` in single
-/// installs. Settings are `SET LOCAL`, so they end with the transaction and
-/// never leak to the next user of the pooled connection.
-async fn tenant_tx(pool: &PgPool) -> PortResult<Option<sqlx::Transaction<'static, Pg>>> {
-    if !super::tenancy::shared() {
-        return Ok(None);
-    }
-    let (tenant, bypass) = match super::tenancy::scope() {
-        Some(super::tenancy::Scope::Tenant(t)) => (t.to_string(), "off"),
-        Some(super::tenancy::Scope::Platform) => (String::new(), "on"),
-        // No scope: RLS shows nothing and refuses writes.
-        None => (String::new(), "off"),
-    };
-    let role = std::env::var("MAJAN_RLS_ROLE").unwrap_or_else(|_| "majan_app".into());
-    let mut tx = pool.begin().await?;
-    sqlx::query("SELECT set_config('majan.tenant_id', $1, true), set_config('majan.rls_bypass', $2, true)")
-        .bind(&tenant)
-        .bind(bypass)
-        .execute(&mut *tx)
-        .await?;
-    // Schema per tenant: the tenant's tables come first; system tables resolve
-    // to `public`. Without a tenant only `public` is visible.
-    if super::tenancy::per_schema() {
-        let path = match super::tenancy::scope() {
-            Some(super::tenancy::Scope::Tenant(t)) => format!("\"{}\", public", majan_core::tenancy::schema_name(t)),
-            _ => "public".to_owned(),
-        };
-        sqlx::query("SELECT set_config('search_path', $1, true)").bind(&path).execute(&mut *tx).await?;
-    }
-    // Superusers bypass RLS, so data queries run as a plain role.
-    if !role.is_empty() {
-        sqlx::query("SELECT set_config('role', $1, true)").bind(&role).execute(&mut *tx).await?;
-    }
-    Ok(Some(tx))
-}
-
 impl RecordExecutor for Engine {
     async fn fetch_json(&self, c: &Compiled) -> PortResult<Value> {
         let q = bind_all(sqlx::query(AssertSqlSafe(c.sql.clone())), &c.binds);
-        let row = match tenant_tx(&self.pool).await? {
-            Some(mut tx) => {
-                let row = q.fetch_one(&mut *tx).await?;
-                tx.commit().await?;
-                row
-            }
-            None => q.fetch_one(&self.pool).await?,
-        };
+        let row = q.fetch_one(&self.pool).await?;
         Ok(sqlx::Row::try_get::<sqlx::types::Json<Value>, _>(&row, 0)?.0)
     }
 
     async fn execute(&self, c: &Compiled) -> PortResult<u64> {
         let q = bind_all(sqlx::query(AssertSqlSafe(c.sql.clone())), &c.binds);
-        Ok(match tenant_tx(&self.pool).await? {
-            Some(mut tx) => {
-                let n = q.execute(&mut *tx).await?.rows_affected();
-                tx.commit().await?;
-                n
-            }
-            None => q.execute(&self.pool).await?.rows_affected(),
-        })
+        Ok(q.execute(&self.pool).await?.rows_affected())
     }
 }
 
@@ -225,8 +175,7 @@ impl Engine {
 }
 
 /// Runs a plan's DDL and catalog writes inside `tx`. PostgreSQL DDL is
-/// transactional: either the whole edit lands or nothing does (in
-/// schema-per-tenant installs, in every tenant's schema at once).
+/// transactional: either the whole edit lands or nothing does.
 async fn apply_in(tx: &mut sqlx::Transaction<'static, Pg>, plan: &SchemaPlan) -> PortResult<()> {
     {
         // Every plan passes the adopted-table guard, whichever path built it.
@@ -235,20 +184,8 @@ async fn apply_in(tx: &mut sqlx::Transaction<'static, Pg>, plan: &SchemaPlan) ->
             .await?;
         let catalog: majan_core::ddl::Catalog = rows.into_iter().map(|j| (j.0.name.to_string(), j.0)).collect();
         majan_core::ddl::guard(&Postgres, &catalog, plan)?;
-        if super::tenancy::per_schema() {
-            let tenants: Vec<i64> = sqlx::query_scalar("SELECT id FROM majan_tenants ORDER BY id").fetch_all(&mut **tx).await?;
-            for tenant in tenants {
-                let path = format!("\"{}\", public", majan_core::tenancy::schema_name(tenant));
-                sqlx::query("SELECT set_config('search_path', $1, true)").bind(&path).execute(&mut **tx).await?;
-                for statement in &plan.ddl {
-                    sqlx::query(AssertSqlSafe(statement.clone())).execute(&mut **tx).await?;
-                }
-            }
-            sqlx::query("SELECT set_config('search_path', 'public', true)").execute(&mut **tx).await?;
-        } else {
-            for statement in &plan.ddl {
-                sqlx::query(AssertSqlSafe(statement.clone())).execute(&mut **tx).await?;
-            }
+        for statement in &plan.ddl {
+            sqlx::query(AssertSqlSafe(statement.clone())).execute(&mut **tx).await?;
         }
         for c in &plan.upsert {
             sqlx::query(
@@ -331,14 +268,10 @@ pub enum BatchStep<'a> {
 }
 
 impl Engine {
-    /// Runs every step in one transaction (in the tenant's scope, like a
-    /// single write). If a step matches no row, nothing is committed and
-    /// `Ok(Err(i))` names the step.
+    /// Runs every step in one transaction. If a step matches no row,
+    /// nothing is committed and `Ok(Err(i))` names the step.
     pub async fn write_batch(&self, steps: &[BatchStep<'_>]) -> PortResult<Result<Vec<Value>, usize>> {
-        let mut tx = match tenant_tx(&self.pool).await? {
-            Some(tx) => tx,
-            None => self.pool.begin().await?,
-        };
+        let mut tx = self.pool.begin().await?;
         let mut out = Vec::with_capacity(steps.len());
         for (i, step) in steps.iter().enumerate() {
             match step {
@@ -375,37 +308,6 @@ impl Engine {
         Engine { pool, dialect: Postgres }
     }
 
-    /// Creates a tenant's schema in `schema_per_tenant` installs and builds
-    /// every collection in it, inside the caller's transaction.
-    pub async fn create_tenant_schema(&self, tx: &mut sqlx::Transaction<'static, Pg>, tenant: i64) -> PortResult<()> {
-        let collections = self.list().await?;
-        let catalog = collections.into_iter().map(|c| (c.name.to_string(), c)).collect();
-        let ddl = majan_core::ddl::Planner::new(&self.dialect, &catalog, true).build_all()?;
-        // The name comes from the numeric id (see `schema_name`), never from input.
-        let schema = format!("\"{}\"", majan_core::tenancy::schema_name(tenant));
-        sqlx::query(AssertSqlSafe(format!("CREATE SCHEMA {schema}"))).execute(&mut **tx).await?;
-        sqlx::query("SELECT set_config('search_path', $1, true)").bind(format!("{schema}, public")).execute(&mut **tx).await?;
-        for statement in ddl {
-            sqlx::query(AssertSqlSafe(statement)).execute(&mut **tx).await?;
-        }
-        sqlx::query("SELECT set_config('search_path', 'public', true)").execute(&mut **tx).await?;
-        // The plain role that data queries run as (RLS) needs the same rights
-        // it has in `public`, now and for tables added by later edits.
-        let role = std::env::var("MAJAN_RLS_ROLE").unwrap_or_else(|_| "majan_app".into());
-        if !role.is_empty() && majan_core::ident::Ident::parse(&role).is_ok() {
-            for grant in [
-                format!("GRANT USAGE ON SCHEMA {schema} TO \"{role}\""),
-                format!("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {schema} TO \"{role}\""),
-                format!("GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA {schema} TO \"{role}\""),
-                format!("ALTER DEFAULT PRIVILEGES IN SCHEMA {schema} GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO \"{role}\""),
-                format!("ALTER DEFAULT PRIVILEGES IN SCHEMA {schema} GRANT USAGE, SELECT ON SEQUENCES TO \"{role}\""),
-            ] {
-                sqlx::query(AssertSqlSafe(grant)).execute(&mut **tx).await?;
-            }
-        }
-        Ok(())
-    }
-
     /// An engine on another pool: a branch database (`services/branches.rs`).
     pub(crate) fn with_pool(pool: PgPool) -> Self {
         Engine { pool, dialect: Postgres }
@@ -437,23 +339,13 @@ impl Engine {
 /// Writes an audit row with `ex`: the pool, or a transaction whose work the
 /// row must commit (or roll back) with.
 pub async fn record_with<'e>(ex: impl sqlx::PgExecutor<'e>, e: AuditEntry) -> Result<(), sqlx::Error> {
-    // The tenant the work ran in (request context or background scope).
-    record_in(ex, e, super::tenancy::current_tenant()).await
-}
-
-/// Writes an audit row about `tenant`, for work whose subject belongs to a
-/// tenant other than the request's scope (accounts, branding).
-pub async fn record_in<'e>(ex: impl sqlx::PgExecutor<'e>, e: AuditEntry, tenant: Option<i64>) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "INSERT INTO majan_activity (actor, action, collection, item, ip, payload, tenant_id) VALUES ($1, $2, $3, $4, $5, $6, $7)",
-    )
+    sqlx::query("INSERT INTO majan_activity (actor, action, collection, item, ip, payload) VALUES ($1, $2, $3, $4, $5, $6)")
     .bind(e.actor)
     .bind(e.action)
     .bind(e.collection)
     .bind(e.item)
     .bind(e.ip)
     .bind(e.payload.map(sqlx::types::Json))
-    .bind(tenant)
     .execute(ex)
     .await?;
     Ok(())

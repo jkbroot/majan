@@ -149,7 +149,7 @@ pub async fn clients(
     })))
 }
 
-/// `POST /admin/oidc/clients` `{name, redirect_uris, confidential?, trusted?, tenant?}`
+/// `POST /admin/oidc/clients` `{name, redirect_uris, confidential?, trusted?}`
 pub async fn create_client(
     Authenticated(admin): Authenticated<Admin>,
     engine: Inject<Engine>,

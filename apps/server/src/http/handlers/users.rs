@@ -10,12 +10,11 @@ use super::access::require_super;
 use crate::models::Admin;
 use crate::services::access;
 use crate::services::engine::Engine;
-use majan_core::ports::AuditEntry;
+use majan_core::ports::{AuditEntry, AuditLog};
 
-/// Records an account change in the activity log (never a password or hash),
-/// stamped with the account's tenant rather than the request's scope.
-async fn account_audit(engine: &Engine, entry: AuditEntry, tenant: Option<i64>) {
-    if let Err(e) = crate::services::engine::record_in(engine.pool(), entry, tenant).await {
+/// Records an account change in the activity log (never a password or hash).
+async fn account_audit(engine: &Engine, entry: AuditEntry) {
+    if let Err(e) = engine.record(entry).await {
         tracing::error!(error = %e, "audit log write failed");
     }
 }
@@ -29,17 +28,6 @@ fn account_entry(admin: &Admin, action: &str, table: &str, id: i64, ip: Option<S
         ip,
         payload,
     }
-}
-
-/// The tenant an account belongs to (`None` for platform accounts or when gone).
-async fn account_tenant(engine: &Engine, table: &str, id: i64) -> Option<i64> {
-    sqlx::query_scalar::<_, Option<i64>>(AssertSqlSafe(format!("SELECT tenant_id FROM {table} WHERE id = $1")))
-        .bind(id)
-        .fetch_optional(engine.pool())
-        .await
-        .ok()
-        .flatten()
-        .flatten()
 }
 
 fn db(e: sqlx::Error) -> laravel::Error {
@@ -71,27 +59,6 @@ async fn role_exists(engine: &Engine, scope: &str, role: &str) -> laravel::Resul
         laravel::abort!(422, "unknown role `{role}`");
     }
     Ok(())
-}
-
-/// Tenant admins manage the staff and app users of their own tenant. Only the
-/// platform appoints tenant admins, attaches policies directly to accounts,
-/// or changes another tenant admin, so no tenant admin can take over a peer.
-/// Decided by the account, never by the request scope: a platform admin
-/// working inside a tenant keeps the platform's rights.
-fn tenant_admin(admin: &Admin) -> bool {
-    crate::services::tenancy::shared() && admin.tenant_id.is_some()
-}
-
-/// True when a panel account of the caller's tenant is a tenant admin.
-async fn is_tenant_admin_account(engine: &Engine, id: i64) -> laravel::Result<bool> {
-    let tenant = crate::services::tenancy::current_tenant();
-    let found: Option<bool> = sqlx::query_scalar("SELECT super_admin FROM majan_admins WHERE id = $1 AND tenant_id = $2")
-        .bind(id)
-        .bind(tenant)
-        .fetch_optional(engine.pool())
-        .await
-        .map_err(db)?;
-    Ok(found.unwrap_or(false))
 }
 
 /// `GET /admin/users/roles`: the role names a super admin may give, per
@@ -128,16 +95,14 @@ pub async fn index(
     let (table, att, _, _) = kind(&k)?;
     let extra = if table == "users" { "phone" } else { "super_admin, last_login_at, totp_enabled" };
     let like = p.search.filter(|s| !s.trim().is_empty()).map(|s| format!("%{}%", s.replace(['%', '_', '\\'], "")));
-    // Tenant admins see their own tenant only; $4 is NULL for platform and single installs.
     let filter = if table == "users" {
-        "($1::text IS NULL OR name ILIKE $1 OR email ILIKE $1 OR phone ILIKE $1) AND ($4::bigint IS NULL OR u.tenant_id = $4)"
+        "$1::text IS NULL OR name ILIKE $1 OR email ILIKE $1 OR phone ILIKE $1"
     } else {
-        "($1::text IS NULL OR name ILIKE $1 OR email ILIKE $1) AND ($4::bigint IS NULL OR u.tenant_id = $4)"
+        "$1::text IS NULL OR name ILIKE $1 OR email ILIKE $1"
     };
-    let tenant = crate::services::tenancy::current_tenant();
     let rows = sqlx::query(AssertSqlSafe(format!(
         "SELECT COALESCE(json_agg(t), '[]'::json) FROM (
-           SELECT u.id, u.name, u.email, u.role, u.active, u.created_at, u.tenant_id, {extra},
+           SELECT u.id, u.name, u.email, u.role, u.active, u.created_at, {extra},
              COALESCE((SELECT json_agg(a.policy_key) FROM majan_policy_attachments a
                        WHERE a.principal_kind = '{att}' AND a.principal_id = u.id), '[]'::json) AS policies
            FROM {table} u WHERE {filter} ORDER BY u.id DESC LIMIT $2 OFFSET $3) t"
@@ -145,14 +110,12 @@ pub async fn index(
     .bind(&like)
     .bind(p.limit.unwrap_or(50).clamp(1, 200))
     .bind(p.offset.unwrap_or(0).max(0))
-    .bind(tenant)
     .fetch_one(engine.pool())
     .await
     .map_err(db)?;
     let data: sqlx::types::Json<Value> = rows.try_get(0).map_err(db)?;
-    let total: i64 = sqlx::query_scalar(AssertSqlSafe(format!("SELECT COUNT(*) FROM {table} u WHERE {}", filter.replace("$4", "$2"))))
+    let total: i64 = sqlx::query_scalar(AssertSqlSafe(format!("SELECT COUNT(*) FROM {table} u WHERE {filter}")))
         .bind(&like)
-        .bind(tenant)
         .fetch_one(engine.pool())
         .await
         .map_err(db)?;
@@ -170,9 +133,6 @@ pub struct NewUser {
     role: String,
     #[serde(default)]
     super_admin: bool,
-    /// Platform admins may place the account in a tenant (slug).
-    #[serde(default)]
-    tenant: Option<String>,
     #[serde(default)]
     policies: Vec<String>,
 }
@@ -189,9 +149,6 @@ pub async fn store(
     let min = min.max(password_min(&engine, table).await?);
     let raw: Value = request.json()?;
     let u: NewUser = serde_json::from_value(raw).map_err(|e| laravel::abort_with(422, e.to_string()))?;
-    if tenant_admin(&admin) && (u.super_admin || !u.policies.is_empty()) {
-        laravel::abort!(403, "only platform admins appoint tenant admins or attach policies");
-    }
     if u.name.trim().is_empty() {
         laravel::abort!(422, "name is required");
     }
@@ -214,48 +171,37 @@ pub async fn store(
     }
     role_exists(&engine, scope, &u.role).await?;
     let password = hash::make(&u.password).await?.as_str().to_owned();
-    // Tenant admins create accounts in their own tenant; platform admins choose.
-    let tenant_id = match (crate::services::tenancy::current_tenant(), u.tenant.as_deref().filter(|t| !t.is_empty())) {
-        (Some(own), _) => Some(own),
-        (None, Some(slug)) => Some(crate::services::tenancy::lookup(slug).await?.ok_or_else(|| laravel::abort_with(422, "unknown tenant"))?),
-        (None, None) => None,
-    };
-    if table == "users" && tenant_id.is_none() && crate::services::tenancy::shared() {
-        laravel::abort!(422, "app users need a tenant");
-    }
 
     let id: i64 = if table == "majan_admins" {
         sqlx::query_scalar(
-            "INSERT INTO majan_admins (name, email, password, role, super_admin, tenant_id, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, now(), now()) RETURNING id",
+            "INSERT INTO majan_admins (name, email, password, role, super_admin, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, now(), now()) RETURNING id",
         )
         .bind(u.name.trim())
         .bind(&email)
         .bind(&password)
         .bind(&u.role)
         .bind(u.super_admin)
-        .bind(tenant_id)
         .fetch_one(engine.pool())
         .await
         .map_err(db)?
     } else {
         sqlx::query_scalar(
-            "INSERT INTO users (name, email, phone, password, role, tenant_id, created_at, updated_at)
-             VALUES ($1, $2, $3, $4, $5, $6, now(), now()) RETURNING id",
+            "INSERT INTO users (name, email, phone, password, role, created_at, updated_at)
+             VALUES ($1, $2, $3, $4, $5, now(), now()) RETURNING id",
         )
         .bind(u.name.trim())
         .bind(&email)
         .bind(&phone)
         .bind(&password)
         .bind(&u.role)
-        .bind(tenant_id)
         .fetch_one(engine.pool())
         .await
         .map_err(db)?
     };
     access::set_user_policies(&engine, att, id, &u.policies).await?;
     let entry = account_entry(&admin, "create", table, id, Some(request_ip), Some(json!({ "role": u.role, "super_admin": u.super_admin })));
-    account_audit(&engine, entry, tenant_id).await;
+    account_audit(&engine, entry).await;
     Ok((StatusCode::CREATED, Json(json!({ "data": { "id": id } }))))
 }
 
@@ -288,13 +234,6 @@ pub async fn update(
     if me && (p.active == Some(false) || p.super_admin == Some(false)) {
         laravel::abort!(422, "you cannot deactivate or demote yourself");
     }
-    let guard_peer = tenant_admin(&admin) && table == "majan_admins" && !me;
-    if tenant_admin(&admin) {
-        let peer = table == "majan_admins" && !me && is_tenant_admin_account(&engine, id).await?;
-        if peer || (p.super_admin == Some(true) && !me) || p.policies.is_some() {
-            laravel::abort!(403, "tenant admins and policies are managed by the platform");
-        }
-    }
     if let Some(role) = &p.role {
         role_exists(&engine, scope, role).await?;
     }
@@ -306,11 +245,9 @@ pub async fn update(
     let super_admin = if table == "majan_admins" { p.super_admin } else { None };
     let n = sqlx::query(AssertSqlSafe(format!(
         "UPDATE {table} SET name = COALESCE($2, name), role = COALESCE($3, role), active = COALESCE($4, active),
-           password = COALESCE($5, password), updated_at = now() {sa} WHERE id = $1 AND ($7::bigint IS NULL OR tenant_id = $7) {peer}",
+           password = COALESCE($5, password), updated_at = now() {sa} WHERE id = $1",
         // App users have no super_admin; $6 is still typed so the numbering holds.
         sa = if table == "majan_admins" { ", super_admin = COALESCE($6, super_admin)" } else { ", remember_token = CASE WHEN $6::boolean IS NULL THEN remember_token ELSE remember_token END" },
-        // Re-checked in the write itself, so a promotion racing the check above cannot slip through.
-        peer = if guard_peer { "AND NOT super_admin" } else { "" }
     )))
     .bind(id)
     .bind(p.name.map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()))
@@ -318,7 +255,6 @@ pub async fn update(
     .bind(p.active)
     .bind(&password)
     .bind(super_admin)
-    .bind(crate::services::tenancy::current_tenant())
     .execute(engine.pool())
     .await
     .map_err(db)?
@@ -347,7 +283,7 @@ pub async fn update(
         access::set_user_policies(&engine, att, id, &keys).await?;
     }
     let entry = account_entry(&admin, "update", table, id, Some(request_ip), Some(json!({ "role": p.role, "active": p.active, "password_changed": password.is_some() })));
-    account_audit(&engine, entry, account_tenant(&engine, table, id).await).await;
+    account_audit(&engine, entry).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -362,35 +298,12 @@ pub async fn destroy(
     if table == "majan_admins" && id == admin.id {
         laravel::abort!(422, "you cannot delete yourself");
     }
-    // A tenant admin can only remove accounts of their own tenant.
-    let tenant = crate::services::tenancy::current_tenant();
-    let visible: bool = sqlx::query_scalar(AssertSqlSafe(format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE id = $1 AND ($2::bigint IS NULL OR tenant_id = $2))")))
-        .bind(id)
-        .bind(tenant)
-        .fetch_one(engine.pool())
-        .await
-        .map_err(db)?;
-    if !visible {
-        laravel::abort!(404);
-    }
-    let owner = account_tenant(&engine, table, id).await;
     let mut tx = engine.pool().begin().await.map_err(db)?;
-    if tenant_admin(&admin) && table == "majan_admins" {
-        // Locked for the transaction, so the check holds until the delete.
-        let peer: Option<bool> = sqlx::query_scalar("SELECT super_admin FROM majan_admins WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
-        if peer == Some(true) {
-            laravel::abort!(403, "tenant admins are managed by the platform");
-        }
-    }
     if !crate::services::user_data::remove_account(&mut tx, table, att, id).await? {
         laravel::abort!(404);
     }
     tx.commit().await.map_err(db)?;
-    account_audit(&engine, account_entry(&admin, "delete", table, id, Some(request.ip().to_string()), None), owner).await;
+    account_audit(&engine, account_entry(&admin, "delete", table, id, Some(request.ip().to_string()), None)).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -403,12 +316,10 @@ pub async fn export(
     request: Request,
 ) -> laravel::Result<Response> {
     require_super(&admin)?;
-    let tenant = crate::services::tenancy::current_tenant();
-    let Some(data) = crate::services::user_data::export(&engine, id, tenant).await? else {
+    let Some(data) = crate::services::user_data::export(&engine, id).await? else {
         laravel::abort!(404);
     };
-    let owner = account_tenant(&engine, "users", id).await;
-    account_audit(&engine, account_entry(&admin, "export", "users", id, Some(request.ip().to_string()), None), owner).await;
+    account_audit(&engine, account_entry(&admin, "export", "users", id, Some(request.ip().to_string()), None)).await;
     let body = serde_json::to_vec_pretty(&data).map_err(|e| laravel::Error::msg(e.to_string()))?;
     Ok((
         [
@@ -433,12 +344,10 @@ pub async fn forget(
     request: Request,
 ) -> laravel::Result<StatusCode> {
     require_super(&admin)?;
-    let tenant = crate::services::tenancy::current_tenant();
-    let owner = account_tenant(&engine, "users", id).await;
-    if !crate::services::user_data::forget(&engine, id, tenant).await? {
+    if !crate::services::user_data::forget(&engine, id).await? {
         laravel::abort!(404);
     }
-    account_audit(&engine, account_entry(&admin, "forget", "users", id, Some(request.ip().to_string()), None), owner).await;
+    account_audit(&engine, account_entry(&admin, "forget", "users", id, Some(request.ip().to_string()), None)).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

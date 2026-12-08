@@ -9,9 +9,9 @@ import { useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { ErrorNote, PageHeader, Skeleton } from '@/components/ui/misc'
 import { Tabs } from '@/components/ui/tabs'
-import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { api, ApiError } from '@/lib/api'
 import { SERVER_INFO_KEY } from '@/lib/server-info'
+import { useIsSuperAdmin } from '@/providers/auth'
 
 import { BackupsSection, FilesSection, GeneralSection, MailSection, SecuritySection, SystemSection } from './sections'
 import { flatten, type SettingsData, type Values } from './types'
@@ -21,13 +21,13 @@ type Tab = (typeof TABS)[number]
 
 export function SettingsPage() {
   const { t } = useTranslation()
-  const platform = useIsPlatformAdmin()
+  const superAdmin = useIsSuperAdmin()
   const q = useQuery({
     queryKey: ['settings'],
     queryFn: () => api.get<{ data: SettingsData }>('/admin/settings').then((r) => r.data),
-    enabled: platform,
+    enabled: superAdmin,
   })
-  if (!platform) return <><PageHeader title={t('settings.title')} /><ErrorNote>{t('settings.platform_only')}</ErrorNote></>
+  if (!superAdmin) return <><PageHeader title={t('settings.title')} /><ErrorNote>{t('settings.platform_only')}</ErrorNote></>
   return (
     <>
       <PageHeader title={t('settings.title')} description={t('settings.description')} />

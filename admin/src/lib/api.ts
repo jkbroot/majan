@@ -4,10 +4,7 @@
  * never in localStorage, to limit exposure.
  */
 let TOKEN_KEY = 'majan.token'
-let TENANT_KEY = 'majan.tenant'
 let token: string | null = sessionStorage.getItem(TOKEN_KEY)
-/** Platform admins of a multi-tenant install pick the tenant they work in. */
-let tenant: string | null = sessionStorage.getItem(TENANT_KEY)
 let onUnauthorized: (() => void) | null = null
 /** Maps a path before it is sent (the app panel serves the admin's components from its own routes). */
 let rewrite: (path: string) => string = (path) => path
@@ -19,9 +16,7 @@ let rewrite: (path: string) => string = (path) => path
  */
 export function configureApi(options: { storagePrefix: string; rewrite?: (path: string) => string }) {
   TOKEN_KEY = `${options.storagePrefix}.token`
-  TENANT_KEY = `${options.storagePrefix}.tenant`
   token = sessionStorage.getItem(TOKEN_KEY)
-  tenant = sessionStorage.getItem(TENANT_KEY)
   if (options.rewrite) rewrite = options.rewrite
 }
 
@@ -56,19 +51,10 @@ export const auth = {
   onUnauthorized(cb: () => void) {
     onUnauthorized = cb
   },
-  get tenant() {
-    return tenant
-  },
-  setTenant(slug: string | null) {
-    tenant = slug
-    if (slug) sessionStorage.setItem(TENANT_KEY, slug)
-    else sessionStorage.removeItem(TENANT_KEY)
-  },
-  /** Authorization and tenant headers for direct fetch calls. */
+  /** Authorization header for direct fetch calls. */
   headers(): Record<string, string> {
     const h: Record<string, string> = {}
     if (token) h.Authorization = `Bearer ${token}`
-    if (tenant) h['X-Tenant'] = tenant
     return h
   },
 }
@@ -82,7 +68,7 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
   }
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
-  // Extra headers first, so they never replace the token or tenant.
+  // Extra headers first, so they never replace the token.
   Object.assign(headers, extra ?? {}, auth.headers())
 
   const res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })

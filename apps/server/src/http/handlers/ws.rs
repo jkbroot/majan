@@ -23,7 +23,7 @@ async fn open(request: Request, kind: Kind) -> laravel::Result<axum::response::R
     let request = Request::from_http(axum::http::Request::from_parts(parts, body));
     let (tx, rx) = tokio::sync::oneshot::channel::<WebSocket>();
     // `laravel::task::spawn` keeps the request's context (database, Redis,
-    // tenant); the upgrade callback itself runs without it.
+    // settings); the upgrade callback itself runs without it.
     drop(laravel::task::spawn(async move {
         if let Ok(socket) = rx.await {
             sockets::serve(socket, Conn::new(request, kind, ip), slot).await;

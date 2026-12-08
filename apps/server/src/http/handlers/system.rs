@@ -15,16 +15,10 @@ pub async fn info(engine: Inject<Engine>) -> laravel::Result<Json<Value>> {
         "locales": s.locales,
         "rtl_locales": rtl,
         "default_locale": s.default_locale,
-        "tenancy": p.tenancy,
         "features": p.features,
         "assistant": crate::services::assistant::enabled(),
         "share_links": crate::services::settings::security(&engine).await?.share_links,
         "oidc_provider": crate::services::oidc::enabled(&engine).await?,
-        "branding": crate::services::branding::of(&engine, crate::services::tenancy::requested()).await?,
-        // The address names the tenant (subdomain or custom domain): sign-in
-        // pages then ask for no workspace.
-        "tenant_from_address": p.tenant_resolution == majan_core::tenancy::TenantResolution::Subdomain
-            && crate::services::tenancy::requested().is_some(),
         "map_tiles": map_tiles(),
         "branch": crate::services::branches::current(),
     })))

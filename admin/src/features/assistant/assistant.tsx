@@ -290,7 +290,7 @@ export function TranslateButton({ collection, fields, values, locales, onFill }:
   )
 }
 
-/** Suggests help text for a collection or field (platform admins). */
+/** Suggests help text for a collection or field (super admins). */
 export function SuggestNotes({ collection, field, onFill }: {
   collection: string
   field?: string

@@ -1,5 +1,4 @@
 pub mod access;
-pub mod activity;
 pub mod admin_auth;
 pub mod app_auth;
 pub mod assets;
@@ -25,7 +24,6 @@ pub mod ws;
 pub mod schema;
 pub mod settings;
 pub mod system;
-pub mod tenants;
 pub mod uploads;
 pub mod transfer;
 pub mod translations;

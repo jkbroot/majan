@@ -90,22 +90,8 @@ pub async fn user_for(token: &str) -> laravel::Result<Option<User>> {
     let role = cfg.role_for(cfg.role_claim.as_deref().and_then(|c| claims.get(c)).and_then(Value::as_str));
     let pool = shared()?.pool();
 
-    // Identities are per tenant in shared installs, and a token only signs in
-    // to the tenant it names (the X-Tenant header alone is not enough).
-    let tenant = crate::services::tenancy::app_tenant()?;
-    if let Some(t) = tenant {
-        let Some(claim) = cfg.tenant_claim.as_deref() else {
-            tracing::warn!("external JWT refused: set [external_jwt].tenant_claim in a multi-tenant install");
-            return Ok(None);
-        };
-        let Some(slug) = text(claim).filter(|s| !s.is_empty() && s.len() <= 100) else { return Ok(None) };
-        if crate::services::tenancy::lookup(&slug).await? != Some(t) {
-            return Ok(None);
-        }
-    }
-    let existing: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE external_id = $1 AND coalesce(tenant_id, 0) = coalesce($2, 0)")
+    let existing: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE external_id = $1")
         .bind(&external_id)
-        .bind(tenant)
         .fetch_optional(pool)
         .await
         .map_err(db)?;
@@ -122,9 +108,8 @@ pub async fn user_for(token: &str) -> laravel::Result<Option<User>> {
             // the email is stored only when it is not already used.
             let email = text(&cfg.email_claim).map(|e| e.trim().to_lowercase()).filter(|e| e.contains('@'));
             let taken: bool = match &email {
-                Some(e) => sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE email = $1 AND coalesce(tenant_id, 0) = coalesce($2, 0))")
+                Some(e) => sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE email = $1)")
                     .bind(e)
-                    .bind(tenant)
                     .fetch_one(pool)
                     .await
                     .map_err(db)?,
@@ -135,9 +120,9 @@ pub async fn user_for(token: &str) -> laravel::Result<Option<User>> {
             let password = laravel::hash::make(&hex::encode(secret)).await?.as_str().to_owned();
             let name = text(&cfg.name_claim).unwrap_or_else(|| external_id.clone());
             sqlx::query_scalar(
-                "INSERT INTO users (name, email, password, role, external_id, tenant_id, created_at, updated_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, now(), now())
-                 ON CONFLICT ((coalesce(tenant_id, 0)), external_id) WHERE external_id IS NOT NULL
+                "INSERT INTO users (name, email, password, role, external_id, created_at, updated_at)
+                 VALUES ($1, $2, $3, $4, $5, now(), now())
+                 ON CONFLICT (external_id)
                  DO UPDATE SET updated_at = now() RETURNING id",
             )
             .bind(name.chars().take(200).collect::<String>())
@@ -145,7 +130,6 @@ pub async fn user_for(token: &str) -> laravel::Result<Option<User>> {
             .bind(&password)
             .bind(&role)
             .bind(&external_id)
-            .bind(tenant)
             .fetch_one(pool)
             .await
             .map_err(db)?

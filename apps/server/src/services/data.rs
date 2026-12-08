@@ -81,8 +81,6 @@ struct Context {
     rules: Vec<Rule>,
     vars: Variables,
     locales: LocaleContext,
-    /// `shared_database` install: user collections are per tenant.
-    tenancy: bool,
     /// The caller's effective access policy ids (workflow transitions).
     policies: Vec<String>,
 }
@@ -104,48 +102,25 @@ impl DataService<'_> {
             current_role: Some(self.principal.role().to_owned()),
             ..Default::default()
         };
-        let p = super::profile::load()?;
         let langs = super::settings::effective(self.engine).await?;
         let locales =
             LocaleContext::new(self.locale.as_deref(), langs.locales, &langs.default_locale).map_err(error::core)?;
-        let tenancy = p.is_multi_tenant();
         Ok(Context {
             catalog,
             full: access.full,
             rules: access.rules,
             vars,
             locales,
-            tenancy,
             policies: access.policies,
         })
     }
 
     fn scope(&self, ctx: &Context, collection: &str, action: Action) -> CoreResult<AccessScope> {
-        // Adopted tables have no tenant column: never served when tenants share the install.
-        if ctx.tenancy && ctx.catalog.get(collection).is_some_and(|c| c.is_adopted()) {
-            return Err(majan_core::CoreError::InvalidConfig(
-                "adopted tables are served only by single-tenant installs".into(),
-            ));
-        }
-        let scope = if ctx.full {
-            AccessScope::full()
+        if ctx.full {
+            Ok(AccessScope::full())
         } else {
-            PolicyEngine::scope(&self.principal, &ctx.rules, collection, action, &ctx.vars)?
-        };
-        // Shared installs: user collections and `majan_files` (the only system
-        // table readable here) carry `tenant_id`. Other system tables are
-        // isolated by their own endpoints.
-        let tenant_owned =
-            !majan_core::schema::is_system_collection(collection) || collection == majan_core::schema::FILES;
-        if ctx.tenancy && tenant_owned {
-            return match super::tenancy::scope() {
-                Some(super::tenancy::Scope::Tenant(t)) => Ok(majan_core::tenancy::scope_for_tenant(scope, t)),
-                // Platform work sees every tenant; RLS is bypassed explicitly.
-                Some(super::tenancy::Scope::Platform) => Ok(scope),
-                None => Err(majan_core::CoreError::Forbidden),
-            };
+            PolicyEngine::scope(&self.principal, &ctx.rules, collection, action, &ctx.vars)
         }
-        Ok(scope)
     }
 
     /// Runs `f` with a compiler for `name` that can follow relations.
@@ -159,7 +134,6 @@ impl DataService<'_> {
             .catalog
             .get(name)
             .ok_or_else(|| error::core(majan_core::CoreError::UnknownCollection(name.to_owned())))?;
-        per_schema_needs_tenant(name)?;
         let read = |c: &str| self.scope(ctx, c, Action::Read);
         let related = Related { collections: &ctx.catalog, read_scope: &read };
         let compiler = Compiler::new(&self.engine.dialect, collection)
@@ -263,7 +237,7 @@ impl DataService<'_> {
     }
 
     /// A dashboard aggregate, with the same read scope as a list (policies,
-    /// row filters and the tenant).
+    /// row filters).
     pub async fn aggregate(&self, q: &majan_core::dashboard::WidgetQuery) -> laravel::Result<Value> {
         let ctx = self.context().await?;
         if self.for_extension()
@@ -283,13 +257,12 @@ impl DataService<'_> {
             .catalog
             .get(&q.collection)
             .ok_or_else(|| error::core(majan_core::CoreError::UnknownCollection(q.collection.clone())))?;
-        per_schema_needs_tenant(&q.collection)?;
         let compiled =
             majan_core::dashboard::compile(&self.engine.dialect, collection, q, &scope).map_err(error::core)?;
         self.engine.fetch_json(&compiled).await.map_err(error::port)
     }
 
-    /// The subset of `ids` in `name` the caller can read (row filters and tenant applied).
+    /// The subset of `ids` in `name` the caller can read (row filters applied).
     pub async fn readable_ids(&self, name: &str, ids: &[i64]) -> laravel::Result<Vec<i64>> {
         if ids.is_empty() {
             return Ok(Vec::new());
@@ -305,8 +278,8 @@ impl DataService<'_> {
         Ok(list.as_array().map(|a| a.iter().filter_map(|r| r["id"].as_i64()).collect()).unwrap_or_default())
     }
 
-    /// What the caller may do with each collection, ignoring tenant scope
-    /// (reads still apply it). Used to build a caller's GraphQL schema.
+    /// What the caller may do with each collection. Used to build a caller's
+    /// GraphQL schema.
     pub async fn grants(&self) -> laravel::Result<(Catalog, BTreeMap<String, Grant>)> {
         let ctx = self.context().await?;
         let allowed = |name: &str, action: Action| -> Option<AccessScope> {
@@ -425,9 +398,6 @@ impl DataService<'_> {
         )
         .await?;
         let ctx = self.context().await?;
-        if ctx.tenancy && super::tenancy::scope() == Some(super::tenancy::Scope::Platform) {
-            return Err(laravel::abort_with(422, "choose a tenant to create items (X-Tenant)"));
-        }
         let scope = self.scope(&ctx, name, Action::Create).map_err(error::core)?;
         Self::workflow_create(&ctx, name, &mut payload)?;
         let payload = &payload;
@@ -438,8 +408,7 @@ impl DataService<'_> {
         self.audit("create", name, Some(id), Some(Self::masked(&ctx, name, payload)))
             .await;
         let after = self.snapshot(&ctx, name, id).await;
-        let tenant = self.revision_tenant(&ctx, name, id).await;
-        self.revise(&ctx, name, id, "create", tenant, None, after, None).await;
+        self.revise(&ctx, name, id, "create", None, after, None).await;
         super::flows::after_write(self.engine, &self.principal, name, Action::Create, id, Value::Object(payload.clone()), self.depth).await;
         super::realtime::items_changed(name, Action::Create, vec![id]).await;
         // The caller may be allowed to create but not to read; then only the id is returned.
@@ -475,7 +444,6 @@ impl DataService<'_> {
         .await?;
         let ctx = self.context().await?;
         let scope = self.scope(&ctx, name, Action::Update).map_err(error::core)?;
-        let tenant = self.revision_tenant(&ctx, name, id).await;
         self.may_update(&ctx, name, id, &scope, payload).await?;
         let before = self.snapshot(&ctx, name, id).await;
         if let Some(row) = &before {
@@ -498,7 +466,7 @@ impl DataService<'_> {
             .await;
         let after = self.snapshot(&ctx, name, id).await;
         let action = if reverted_from.is_some() { "revert" } else { "update" };
-        self.revise(&ctx, name, id, action, tenant, before, after, reverted_from)
+        self.revise(&ctx, name, id, action, before, after, reverted_from)
             .await;
         super::flows::after_write(
             self.engine,
@@ -523,20 +491,19 @@ impl DataService<'_> {
         let ctx = self.context().await?;
         let scope = self.scope(&ctx, name, Action::Delete).map_err(error::core)?;
         let q = self.compile(&ctx, name, |c| c.delete(id, &scope))?;
-        let tenant = self.revision_tenant(&ctx, name, id).await;
         let before = self.snapshot(&ctx, name, id).await;
         if self.engine.execute(&q).await.map_err(error::port)? == 0 {
             return Err(laravel::abort_with(404, "not found"));
         }
         self.audit("delete", name, Some(id), None).await;
-        self.revise(&ctx, name, id, "delete", tenant, before, None, None).await;
-        if let Err(e) = super::versions::delete_item(self.engine, tenant, name, id).await {
+        self.revise(&ctx, name, id, "delete", before, None, None).await;
+        if let Err(e) = super::versions::delete_item(self.engine, name, id).await {
             tracing::error!(error = %e, "version cleanup failed");
         }
-        if let Err(e) = super::comments::delete_item(self.engine, tenant, name, id).await {
+        if let Err(e) = super::comments::delete_item(self.engine, name, id).await {
             tracing::error!(error = %e, "comment cleanup failed");
         }
-        if let Err(e) = super::shares::delete_item(self.engine, tenant, name, id).await {
+        if let Err(e) = super::shares::delete_item(self.engine, name, id).await {
             tracing::error!(error = %e, "share cleanup failed");
         }
         super::flows::after_write(self.engine, &self.principal, name, Action::Delete, id, Value::Null, self.depth).await;
@@ -554,53 +521,6 @@ impl DataService<'_> {
         }
     }
 
-    /// Every field of every locale, inside the caller's tenant only. Revisions
-    /// store what is in the row, whatever the caller may read; readers see
-    /// them through their own read scope. `None` when there is no tenant.
-    fn revision_scope(&self, ctx: &Context) -> Option<AccessScope> {
-        if !ctx.tenancy {
-            return Some(AccessScope::full());
-        }
-        match super::tenancy::scope()? {
-            super::tenancy::Scope::Tenant(t) => Some(majan_core::tenancy::scope_for_tenant(AccessScope::full(), t)),
-            super::tenancy::Scope::Platform => Some(AccessScope::full()),
-        }
-    }
-
-    /// The tenant revisions of this request are filed under (see `revisions`).
-    fn revision_filter(&self, ctx: &Context) -> Option<i64> {
-        match super::tenancy::scope() {
-            Some(super::tenancy::Scope::Tenant(t)) if ctx.tenancy => Some(t),
-            _ => None,
-        }
-    }
-
-    /// The tenant a revision of `name`/`id` belongs to: the caller's, or for
-    /// platform work in a shared database, the row's own.
-    async fn revision_tenant(&self, ctx: &Context, name: &str, id: i64) -> Option<i64> {
-        if !ctx.tenancy {
-            return None;
-        }
-        if let Some(t) = self.revision_filter(ctx) {
-            return Some(t);
-        }
-        let collection = ctx.catalog.get(name)?;
-        let sql = format!(
-            "SELECT json_build_array(tenant_id) FROM {} WHERE id = $1",
-            collection.table_sql(&self.engine.dialect)
-        );
-        let row = self
-            .engine
-            .fetch_json(&Compiled {
-                sql,
-                binds: vec![json!(id)],
-            })
-            .await
-            .ok()?;
-        row.get(0).and_then(Value::as_i64)
-    }
-
-    /// The stored column values of one item (see `revision_scope`).
     /// Fields a form condition makes required must have a value
     /// (`majan_core::form::required_missing`).
     fn conditions_met(ctx: &Context, name: &str, values: &Map<String, Value>) -> laravel::Result<()> {
@@ -615,7 +535,10 @@ impl DataService<'_> {
     }
 
     async fn snapshot(&self, ctx: &Context, name: &str, id: i64) -> Option<Map<String, Value>> {
-        let scope = self.revision_scope(ctx)?;
+        // Every field of every locale: revisions store what is in the row,
+        // whatever the caller may read; readers see them through their own
+        // read scope.
+        let scope = AccessScope::full();
         let collection = ctx.catalog.get(name)?;
         if majan_core::schema::is_system_collection(name) {
             return None;
@@ -641,7 +564,6 @@ impl DataService<'_> {
         name: &str,
         id: i64,
         action: &str,
-        tenant: Option<i64>,
         before: Option<Map<String, Value>>,
         after: Option<Map<String, Value>>,
         reverted_from: Option<i64>,
@@ -657,7 +579,6 @@ impl DataService<'_> {
         }
         let Some(data) = after.or(before) else { return };
         let revision = super::revisions::NewRevision {
-            tenant,
             collection: name,
             item: id,
             action,
@@ -700,7 +621,6 @@ impl DataService<'_> {
         let limit = limit.unwrap_or(25).clamp(1, majan_core::revision::MAX_PAGE);
         let (mut rows, total) = super::revisions::list(
             self.engine,
-            self.revision_filter(&ctx),
             name,
             id,
             limit,
@@ -724,7 +644,7 @@ impl DataService<'_> {
         };
         self.read_one(&ctx, name, id, &probe).await?;
         let scope = self.scope(&ctx, name, Action::Read).map_err(error::core)?;
-        let mut row = super::revisions::find(self.engine, self.revision_filter(&ctx), name, id, rev)
+        let mut row = super::revisions::find(self.engine, name, id, rev)
             .await
             .map_err(|e| error::port(Box::new(e)))?
             .ok_or_else(|| laravel::abort_with(404, "revision not found"))?;
@@ -750,7 +670,7 @@ impl DataService<'_> {
         self.read_one(&ctx, name, id, &probe).await?;
         let read = self.scope(&ctx, name, Action::Read).map_err(error::core)?;
         let write = self.scope(&ctx, name, Action::Update).map_err(error::core)?;
-        let row = super::revisions::find(self.engine, self.revision_filter(&ctx), name, id, rev)
+        let row = super::revisions::find(self.engine, name, id, rev)
             .await
             .map_err(|e| error::port(Box::new(e)))?
             .ok_or_else(|| laravel::abort_with(404, "revision not found"))?;
@@ -855,8 +775,8 @@ impl DataService<'_> {
         }
     }
 
-    async fn find_version(&self, ctx: &Context, name: &str, id: i64, key: &str) -> laravel::Result<Value> {
-        super::versions::find(self.engine, self.revision_filter(ctx), name, id, key)
+    async fn find_version(&self, name: &str, id: i64, key: &str) -> laravel::Result<Value> {
+        super::versions::find(self.engine, name, id, key)
             .await
             .map_err(|e| error::port(Box::new(e)))?
             .ok_or_else(|| laravel::abort_with(404, "version not found"))
@@ -867,7 +787,7 @@ impl DataService<'_> {
         let ctx = self.context().await?;
         Self::versioned(&ctx, name)?;
         let read = self.probe(&ctx, name, id, Action::Read).await?;
-        let mut rows = super::versions::list(self.engine, self.revision_filter(&ctx), name, id)
+        let mut rows = super::versions::list(self.engine, name, id)
             .await
             .map_err(|e| error::port(Box::new(e)))?;
         rows.iter_mut().for_each(|v| Self::version_shown(v, &read));
@@ -879,7 +799,7 @@ impl DataService<'_> {
         let ctx = self.context().await?;
         let collection = Self::versioned(&ctx, name)?.clone();
         let read = self.probe(&ctx, name, id, Action::Read).await?;
-        let mut version = self.find_version(&ctx, name, id, key).await?;
+        let mut version = self.find_version(name, id, key).await?;
         Self::version_shown(&mut version, &read);
         let item = self.read_one(&ctx, name, id, query).await?;
         let item = item.get("data").and_then(Value::as_object).cloned().unwrap_or_default();
@@ -895,20 +815,19 @@ impl DataService<'_> {
         let ctx = self.context().await?;
         Self::versioned(&ctx, name)?;
         self.probe(&ctx, name, id, Action::Update).await?;
-        let tenant = self.revision_tenant(&ctx, name, id).await;
-        let count = super::versions::count(self.engine, self.revision_filter(&ctx), name, id)
+        let count = super::versions::count(self.engine, name, id)
             .await
             .map_err(|e| error::port(Box::new(e)))?;
         if count as usize >= majan_core::version::MAX_PER_ITEM {
             return Err(laravel::abort_with(422, format!("an item can have at most {} versions", majan_core::version::MAX_PER_ITEM)));
         }
-        let new = super::versions::NewVersion { tenant, collection: name, item: id, key, name: label.trim(), author: self.actor() };
+        let new = super::versions::NewVersion { collection: name, item: id, key, name: label.trim(), author: self.actor() };
         if !super::versions::create(self.engine, new).await.map_err(|e| error::port(Box::new(e)))? {
             return Err(laravel::abort_with(409, "a version with this key exists"));
         }
         self.audit("version_create", name, Some(id), Some(json!({ "key": key }))).await;
         let read = self.scope(&ctx, name, Action::Read).map_err(error::core)?;
-        let mut v = self.find_version(&ctx, name, id, key).await?;
+        let mut v = self.find_version(name, id, key).await?;
         Self::version_shown(&mut v, &read);
         Ok(json!({ "data": v }))
     }
@@ -934,7 +853,7 @@ impl DataService<'_> {
         let collection = Self::versioned(&ctx, name)?.clone();
         let write = self.probe(&ctx, name, id, Action::Update).await?;
         let read = self.scope(&ctx, name, Action::Read).map_err(error::core)?;
-        let version = self.find_version(&ctx, name, id, key).await?;
+        let version = self.find_version(name, id, key).await?;
         let delta = match patch {
             Some(p) => {
                 let allowed = |f: &str| read.can_read_field(f) && write.can_read_field(f);
@@ -969,11 +888,11 @@ impl DataService<'_> {
                 None => return Err(laravel::abort_with(422, "publish_at is not a date and time (ISO 8601)")),
             }
         }
-        super::versions::update(self.engine, self.revision_filter(&ctx), name, id, key, delta.as_ref(), label.map(str::trim), publish_at)
+        super::versions::update(self.engine, name, id, key, delta.as_ref(), label.map(str::trim), publish_at)
             .await
             .map_err(|e| error::port(Box::new(e)))?;
         self.audit("version_save", name, Some(id), Some(json!({ "key": key, "publish_at": publish_at }))).await;
-        let mut v = self.find_version(&ctx, name, id, key).await?;
+        let mut v = self.find_version(name, id, key).await?;
         Self::version_shown(&mut v, &read);
         Ok(json!({ "data": v }))
     }
@@ -987,7 +906,7 @@ impl DataService<'_> {
         let collection = Self::versioned(&ctx, name)?.clone();
         let write = self.probe(&ctx, name, id, Action::Update).await?;
         let read = self.scope(&ctx, name, Action::Read).map_err(error::core)?;
-        let version = self.find_version(&ctx, name, id, key).await?;
+        let version = self.find_version(name, id, key).await?;
         let delta = version.get("delta").and_then(Value::as_object).cloned().unwrap_or_default();
         let current = self.snapshot(&ctx, name, id).await.ok_or_else(|| laravel::abort_with(404, "not found"))?;
         let allowed = |f: &str| read.can_read_field(f) && write.can_read_field(f);
@@ -1005,7 +924,7 @@ impl DataService<'_> {
         } else {
             self.update(name, id, &payload).await?
         };
-        super::versions::delete(self.engine, self.revision_filter(&ctx), name, id, key)
+        super::versions::delete(self.engine, name, id, key)
             .await
             .map_err(|e| error::port(Box::new(e)))?;
         self.audit("version_promote", name, Some(id), Some(json!({ "key": key }))).await;
@@ -1017,7 +936,7 @@ impl DataService<'_> {
         let ctx = self.context().await?;
         Self::versioned(&ctx, name)?;
         self.probe(&ctx, name, id, Action::Update).await?;
-        if !super::versions::delete(self.engine, self.revision_filter(&ctx), name, id, key)
+        if !super::versions::delete(self.engine, name, id, key)
             .await
             .map_err(|e| error::port(Box::new(e)))?
         {
@@ -1035,18 +954,6 @@ impl DataService<'_> {
             tracing::error!(error = %e, "audit log write failed");
         }
     }
-}
-
-/// Schema per tenant: collection tables exist only in tenant schemas, so
-/// platform work must name a tenant (there is no cross-tenant view).
-fn per_schema_needs_tenant(name: &str) -> laravel::Result<()> {
-    if super::tenancy::per_schema()
-        && !majan_core::schema::is_system_collection(name)
-        && !matches!(super::tenancy::scope(), Some(super::tenancy::Scope::Tenant(_)))
-    {
-        return Err(laravel::abort_with(400, "choose a tenant to read or write items (X-Tenant)"));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

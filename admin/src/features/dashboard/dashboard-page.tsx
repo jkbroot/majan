@@ -8,9 +8,9 @@ import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { Input, Label, Select } from '@/components/ui/input'
 import { EmptyState, PageHeader, Skeleton } from '@/components/ui/misc'
-import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { api } from '@/lib/api'
 import type { Collection } from '@/lib/types'
+import { useIsSuperAdmin } from '@/providers/auth'
 
 import { Widget, type WidgetDef, type WidgetKind, type WidgetQuery } from './widget'
 
@@ -20,8 +20,8 @@ export function DashboardPage() {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const [adding, setAdding] = useState(false)
-  // The dashboard layout is shared by every tenant: platform admins design it.
-  const editable = useIsPlatformAdmin()
+  // Super admins design the dashboard; everyone else views it.
+  const editable = useIsSuperAdmin()
   const collections = useQuery({ queryKey: ['collections'], queryFn: () => api.get<{ data: Collection[] }>('/admin/collections').then((r) => r.data) })
   const dashboard = useQuery({
     queryKey: ['dashboard', KEY],

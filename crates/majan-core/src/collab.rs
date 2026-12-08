@@ -1,7 +1,7 @@
 //! Collaboration on items: comments with mentions, and presence (who has the
 //! item open, and which field they are editing).
 //!
-//! Comments and presence belong to one item of one collection in one tenant;
+//! Comments and presence belong to one item of one collection;
 //! who may see them is the item's read scope, decided by `DataService`.
 //! Presence is advisory: it warns, it never locks a field.
 
@@ -78,11 +78,8 @@ pub struct Presence {
 
 /// The Redis hash of an item's presence. `collection` is a catalog name and
 /// `item` a row id, so the key holds nothing from the request body.
-pub fn presence_key(tenant: Option<i64>, collection: &str, item: i64) -> String {
-    match tenant {
-        Some(t) => format!("majan:presence:t{t}:{collection}:{item}"),
-        None => format!("majan:presence:p:{collection}:{item}"),
-    }
+pub fn presence_key(collection: &str, item: i64) -> String {
+    format!("majan:presence:{collection}:{item}")
 }
 
 /// Splits stored entries into live ones (oldest heartbeat first) and the
@@ -173,10 +170,6 @@ mod tests {
             Some(&p(1, Some("x"), now - 20)),
             &p(1, Some("x"), now)
         ));
-        assert_eq!(
-            presence_key(Some(4), "posts", 9),
-            "majan:presence:t4:posts:9"
-        );
-        assert_eq!(presence_key(None, "posts", 9), "majan:presence:p:posts:9");
+        assert_eq!(presence_key("posts", 9), "majan:presence:posts:9");
     }
 }

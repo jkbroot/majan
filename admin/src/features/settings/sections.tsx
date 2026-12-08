@@ -497,7 +497,6 @@ export function SystemSection({ data }: SectionProps) {
   return (
     <Section title={t('settings.fixed')} icon={<Lock className="size-4 text-muted-foreground" />} hint={t('settings.fixed_hint')}>
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 text-sm">
-        {row(t('settings.tenancy'), mono(`${f.tenancy} (${f.tenant_resolution})`))}
         {row(t('settings.features'), <span className="flex flex-wrap gap-1">{f.features.map((x) => <Badge key={x}>{x}</Badge>)}</span>)}
         {row(t('settings.disks'), (
           <span className="flex flex-wrap gap-1">

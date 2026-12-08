@@ -34,8 +34,6 @@ fn signing_key() -> laravel::Result<Vec<u8>> {
 /// Path clients use for a file's image variants (append `width=` etc.).
 /// Private files get a signature that lets `<img>` tags load them for a while;
 /// the expiry is rounded up to the hour so browsers can cache the URL.
-/// Shared-database installs sign public files too: an `<img>` cannot send the
-/// `X-Tenant` header, and the signature already proves who may see the file.
 pub fn asset_path(file: &FileRow, ttl_seconds: i64) -> laravel::Result<Option<String>> {
     if !majan_core::image::is_transformable(&file.content_type) {
         return Ok(None);
@@ -43,7 +41,7 @@ pub fn asset_path(file: &FileRow, ttl_seconds: i64) -> laravel::Result<Option<St
     // Variants of public files are cached for a year: the URL changes with
     // the stored object and the focal point, so old copies are never reused.
     let v = version(file);
-    if file.visibility == "public" && !super::tenancy::shared() {
+    if file.visibility == "public" {
         return Ok(Some(format!("/api/v1/assets/{}?v={v}", file.id)));
     }
     let at = now() + ttl_seconds.max(60);

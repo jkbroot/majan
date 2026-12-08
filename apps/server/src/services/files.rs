@@ -72,7 +72,6 @@ pub async fn upload(engine: &Engine, file: &UploadedFile, folder: &str, uploaded
         size: file.size(),
         folder,
         uploaded_by,
-        tenant: super::tenancy::stamp(),
     };
     insert(engine, &row).await
 }
@@ -85,13 +84,12 @@ struct Record<'a> {
     size: u64,
     folder: &'a str,
     uploaded_by: &'a str,
-    tenant: Option<i64>,
 }
 
 async fn insert(engine: &Engine, r: &Record<'_>) -> laravel::Result<FileRow> {
     sqlx::query_as::<_, FileRow>(AssertSqlSafe(format!(
-        "INSERT INTO majan_files (disk, key, visibility, original_name, content_type, size, folder, uploaded_by, tenant_id, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now(), now()) RETURNING {COLUMNS}"
+        "INSERT INTO majan_files (disk, key, visibility, original_name, content_type, size, folder, uploaded_by, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now()) RETURNING {COLUMNS}"
     )))
     .bind(&r.placement.disk)
     .bind(&r.placement.key)
@@ -101,7 +99,6 @@ async fn insert(engine: &Engine, r: &Record<'_>) -> laravel::Result<FileRow> {
     .bind(r.size as i64)
     .bind(r.folder.trim_matches('/'))
     .bind(r.uploaded_by)
-    .bind(r.tenant)
     .fetch_one(engine.pool())
     .await
     .map_err(|e| laravel::Error::msg(e.to_string()))
@@ -116,7 +113,6 @@ pub async fn store_local(
     name: &str,
     folder: &str,
     uploaded_by: &str,
-    tenant: Option<i64>,
 ) -> laravel::Result<FileRow> {
     let config = &super::settings::storage(engine).await?;
     let size = tokio::fs::metadata(path)
@@ -160,7 +156,6 @@ pub async fn store_local(
         size,
         folder,
         uploaded_by,
-        tenant,
     };
     match insert(engine, &row).await {
         Ok(r) => Ok(r),
@@ -194,10 +189,8 @@ pub async fn with_url(file: FileRow) -> laravel::Result<Value> {
 }
 
 pub async fn find(engine: &Engine, id: i64) -> laravel::Result<Option<FileRow>> {
-    // Tenants only see their own files; $2 is NULL for platform and single installs.
-    sqlx::query_as::<_, FileRow>(AssertSqlSafe(format!("SELECT {COLUMNS} FROM majan_files WHERE id = $1 AND ($2::bigint IS NULL OR tenant_id = $2)")))
+    sqlx::query_as::<_, FileRow>(AssertSqlSafe(format!("SELECT {COLUMNS} FROM majan_files WHERE id = $1")))
         .bind(id)
-        .bind(super::tenancy::current_tenant())
         .fetch_optional(engine.pool())
         .await
         .map_err(|e| laravel::Error::msg(e.to_string()))
@@ -217,9 +210,7 @@ pub async fn list(engine: &Engine, o: &ListOptions) -> laravel::Result<(Vec<File
     let kind = o.kind.as_deref().map(|k| format!("{}/%", k.replace(['%', '_', '\\'], "")));
     let filter = "($1::text IS NULL OR original_name ILIKE $1)
                   AND ($2::text IS NULL OR folder = $2)
-                  AND ($3::text IS NULL OR content_type LIKE $3)
-                  AND ($6::bigint IS NULL OR tenant_id = $6)";
-    let tenant = super::tenancy::current_tenant();
+                  AND ($3::text IS NULL OR content_type LIKE $3)";
     let rows = sqlx::query_as::<_, FileRow>(AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM majan_files WHERE {filter} ORDER BY id DESC LIMIT $4 OFFSET $5"
     )))
@@ -228,15 +219,13 @@ pub async fn list(engine: &Engine, o: &ListOptions) -> laravel::Result<(Vec<File
     .bind(&kind)
     .bind(o.limit)
     .bind(o.offset)
-    .bind(tenant)
     .fetch_all(engine.pool())
     .await
     .map_err(|e| laravel::Error::msg(e.to_string()))?;
-    let total: i64 = sqlx::query(AssertSqlSafe(format!("SELECT COUNT(*) FROM majan_files WHERE {}", filter.replace("$6", "$4"))))
+    let total: i64 = sqlx::query(AssertSqlSafe(format!("SELECT COUNT(*) FROM majan_files WHERE {filter}")))
         .bind(&like)
         .bind(&o.folder)
         .bind(&kind)
-        .bind(tenant)
         .fetch_one(engine.pool())
         .await
         .map_err(|e| laravel::Error::msg(e.to_string()))?
@@ -285,17 +274,16 @@ pub async fn update(engine: &Engine, id: i64, change: &Change) -> laravel::Resul
     {
         laravel::abort!(422, "only images have a focal point");
     }
-    // $4 tells whether the focal point changes; $5/$6 are its new value (NULL clears).
+    // $3 tells whether the focal point changes; $4/$5 are its new value (NULL clears).
     sqlx::query_as::<_, FileRow>(AssertSqlSafe(format!(
         "UPDATE majan_files SET original_name = COALESCE($2, original_name),
-                focal_x = CASE WHEN $4 THEN $5::numeric ELSE focal_x END,
-                focal_y = CASE WHEN $4 THEN $6::numeric ELSE focal_y END,
+                focal_x = CASE WHEN $3 THEN $4::numeric ELSE focal_x END,
+                focal_y = CASE WHEN $3 THEN $5::numeric ELSE focal_y END,
                 updated_at = now()
-         WHERE id = $1 AND ($3::bigint IS NULL OR tenant_id = $3) RETURNING {COLUMNS}"
+         WHERE id = $1 RETURNING {COLUMNS}"
     )))
     .bind(id)
     .bind(change.original_name.as_deref().map(clean_display_name))
-    .bind(super::tenancy::current_tenant())
     .bind(focal.is_some())
     .bind(focal.flatten().map(|f| f.0))
     .bind(focal.flatten().map(|f| f.1))
@@ -324,7 +312,7 @@ pub async fn replace(engine: &Engine, old: &FileRow, file: &UploadedFile) -> lar
     let updated = sqlx::query_as::<_, FileRow>(AssertSqlSafe(format!(
         "UPDATE majan_files SET disk = $3, key = $4, visibility = $5, content_type = $6, size = $7, original_name = $8,
                 focal_x = NULL, focal_y = NULL, updated_at = now()
-         WHERE id = $1 AND key = $2 AND ($9::bigint IS NULL OR tenant_id = $9) RETURNING {COLUMNS}"
+         WHERE id = $1 AND key = $2 RETURNING {COLUMNS}"
     )))
     .bind(old.id)
     .bind(&old.key)
@@ -334,7 +322,6 @@ pub async fn replace(engine: &Engine, old: &FileRow, file: &UploadedFile) -> lar
     .bind(&content_type)
     .bind(file.size() as i64)
     .bind(clean_display_name(file.client_name()))
-    .bind(super::tenancy::current_tenant())
     .fetch_optional(engine.pool())
     .await;
     let new_disk = storage::disk(&placement.disk)?;

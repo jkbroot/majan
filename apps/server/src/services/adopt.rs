@@ -56,7 +56,7 @@ WHERE n.nspname = $1 AND c.relkind IN ('r', 'p') AND NOT c.relispartition
 "#;
 
 /// Schemas with tables that could be adopted: not PostgreSQL's own, not
-/// Majan's (its search path and tenant schemas).
+/// Majan's (its search path).
 const SCHEMAS_SQL: &str = r#"
 SELECT COALESCE(json_agg(json_build_object('name', s.name, 'tables', s.tables) ORDER BY s.name), '[]'::json)
 FROM (
@@ -65,7 +65,6 @@ FROM (
   LEFT JOIN pg_class c ON c.relnamespace = n.oid AND c.relkind IN ('r', 'p') AND NOT c.relispartition
   WHERE n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
     AND n.nspname NOT LIKE 'pg\_%'
-    AND n.nspname NOT LIKE 'majan\_tenant\_%'
     AND n.nspname <> ALL (current_schemas(false))
     AND has_schema_privilege(n.oid, 'USAGE')
   GROUP BY n.nspname
@@ -102,19 +101,7 @@ impl Request {
     }
 }
 
-/// Adoption serves single-tenant installs only (adopted tables have no tenant column).
-fn single_tenant() -> laravel::Result<()> {
-    if super::tenancy::shared() {
-        return Err(laravel::abort_with(
-            422,
-            "adopting tables needs a single-tenant install: adopted tables have no tenant column",
-        ));
-    }
-    Ok(())
-}
-
 pub async fn schemas(engine: &Engine) -> laravel::Result<Vec<SchemaInfo>> {
-    single_tenant()?;
     let v: sqlx::types::Json<Vec<Value>> = sqlx::query_scalar(SCHEMAS_SQL)
         .fetch_one(engine.pool())
         .await

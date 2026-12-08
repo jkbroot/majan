@@ -16,7 +16,6 @@ interface Connection {
   scope: string
   admin_id: number
   admin_email: string
-  tenant_slug: string | null
   created_at: string
   last_used_at: string | null
 }
@@ -50,7 +49,6 @@ export function McpConnectionsCard() {
               <li key={c.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3 text-sm">
                 <span className="font-medium">{c.client_name}</span>
                 <Badge tone={c.scope.includes('mcp:write') ? 'warning' : 'neutral'}>{c.scope.includes('mcp:write') ? t('mcp_connect.read_write') : t('mcp_connect.read_only')}</Badge>
-                {c.tenant_slug && <Badge dir="ltr">{c.tenant_slug}</Badge>}
                 {c.admin_id !== admin?.id && <span dir="ltr" className="text-xs text-muted-foreground">{c.admin_email}</span>}
                 <span className="ms-auto text-xs text-muted-foreground">
                   {c.last_used_at ? t('endpoints.last_used', { date: fmt.format(new Date(c.last_used_at)) }) : t('endpoints.never_used')}

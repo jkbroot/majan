@@ -134,19 +134,6 @@ pub async fn policy_holders(engine: &Engine, policy: &str) -> laravel::Result<Ve
 
 /// Stores one notification per recipient; returns how many were created.
 pub async fn send(engine: &Engine, admins: &[i64], n: &NewNotification<'_>) -> laravel::Result<usize> {
-    // Work for one tenant notifies that tenant's admins and platform admins only.
-    let tenant = super::tenancy::current_tenant();
-    let admins: Vec<i64> = if tenant.is_some() {
-        sqlx::query_scalar("SELECT id FROM majan_admins WHERE id = ANY($1) AND (tenant_id IS NULL OR tenant_id = $2) ORDER BY id")
-            .bind(admins)
-            .bind(tenant)
-            .fetch_all(engine.pool())
-            .await
-            .map_err(db)?
-    } else {
-        admins.to_vec()
-    };
-    let admins = admins.as_slice();
     if admins.is_empty() {
         return Ok(0);
     }

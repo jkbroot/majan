@@ -23,14 +23,11 @@ import { ExtensionModulePage } from '@/features/extensions/module-page'
 import { SettingsPage } from '@/features/settings/settings-page'
 import { TemplatesPage } from '@/features/templates/templates-page'
 import { SignInAppsPage } from '@/features/oidc/sign-in-apps-page'
-import { TenantsPage } from '@/features/tenants/tenants-page'
 import { LogsPage } from '@/features/logs/logs-page'
-import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { UsersPage } from '@/features/users/users-page'
-import { WorkspacePage } from '@/features/workspace/workspace-page'
 import { ConnectPage } from '@/features/mcp/connect-page'
 import { SharedPage } from '@/features/content/shared-page'
-import { useAuth } from '@/providers/auth'
+import { useAuth, useIsSuperAdmin } from '@/providers/auth'
 
 // Charts are heavy: load the dashboard on demand.
 const DashboardPage = lazy(() => import('@/features/dashboard/dashboard-page').then((m) => ({ default: m.DashboardPage })))
@@ -52,18 +49,15 @@ const router = createBrowserRouter([
       { path: 'library', element: <LibraryPage /> },
       { path: 'account', element: <AccountPage /> },
       { path: 'users', element: <UsersPage /> },
-      { path: 'workspace', element: <WorkspacePage /> },
-      // Platform admins build base flows; tenant admins their own (the server decides).
-      { path: 'flows', element: <FlowsPage /> },
-      { path: 'flows/:key', element: <FlowPage />, handle: { bleed: true } },
-      // The backend itself: platform super admins only (the server refuses the rest too).
+      // The backend itself: super admins only (the server refuses the rest too).
       {
         element: <PlatformOnly />,
         children: [
+          { path: 'flows', element: <FlowsPage /> },
+          { path: 'flows/:key', element: <FlowPage />, handle: { bleed: true } },
           { path: 'access', element: <AccessPage /> },
           { path: 'endpoints', element: <EndpointsPage /> },
           { path: 'api-docs', element: <ApiDocsPage /> },
-          { path: 'tenants', element: <TenantsPage /> },
           { path: 'sign-in-apps', element: <SignInAppsPage /> },
           { path: 'panels', element: <Suspense fallback={null}><PanelsPage /></Suspense> },
           { path: 'panels/:key', element: <Suspense fallback={null}><PanelEditorPage /></Suspense> },
@@ -91,9 +85,9 @@ export function App() {
   return <Panel />
 }
 
-/** Sends tenant accounts back home from platform pages. */
+/** Sends staff back home from platform pages. */
 function PlatformOnly() {
-  return useIsPlatformAdmin() ? <Outlet /> : <Navigate to="/" replace />
+  return useIsSuperAdmin() ? <Outlet /> : <Navigate to="/" replace />
 }
 
 function Panel() {

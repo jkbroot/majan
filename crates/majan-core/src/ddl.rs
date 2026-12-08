@@ -5,7 +5,7 @@
 //! (relation targets, reverse aliases, junction tables, refusal to drop a
 //! referenced collection, ...) is unit-tested.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -76,7 +76,6 @@ pub struct CollectionPatch {
 pub struct Planner<'a> {
     d: &'a dyn Dialect,
     catalog: &'a Catalog,
-    tenant_column: bool,
 }
 
 /// Deterministic short names for constraints and indexes (PostgreSQL truncates at 63 bytes).
@@ -90,12 +89,8 @@ fn object_name(prefix: &str, parts: &[&str]) -> String {
 }
 
 impl<'a> Planner<'a> {
-    pub fn new(d: &'a dyn Dialect, catalog: &'a Catalog, tenant_column: bool) -> Self {
-        Self {
-            d,
-            catalog,
-            tenant_column,
-        }
+    pub fn new(d: &'a dyn Dialect, catalog: &'a Catalog) -> Self {
+        Self { d, catalog }
     }
 
     fn q(&self, s: &str) -> String {
@@ -131,61 +126,7 @@ impl<'a> Planner<'a> {
             .ok_or_else(|| CoreError::UnknownCollection(name.to_owned()))
     }
 
-    /// Columns of a unique constraint: per tenant when tenants share tables.
-    fn unique_columns(&self, column: &str) -> String {
-        if self.tenant_column {
-            format!("{}, {}", self.q("tenant_id"), self.q(column))
-        } else {
-            self.q(column)
-        }
-    }
-
-    /// Row-Level Security for a tenant table: rows are visible and writable
-    /// only for the tenant set on the transaction (`majan.tenant_id`), or for
-    /// platform work that sets `majan.rls_bypass`. Without either, nothing.
-    /// FORCE applies it to the table owner too.
-    pub fn tenant_isolation_ddl(&self, table: &str) -> Vec<String> {
-        let t = self.q(table);
-        let rule = format!(
-            "current_setting('majan.rls_bypass', true) = 'on' OR {} = NULLIF(current_setting('majan.tenant_id', true), '')::bigint",
-            self.q("tenant_id")
-        );
-        vec![
-            format!(
-                "CREATE INDEX IF NOT EXISTS {} ON {t} ({})",
-                self.q(&object_name("ix", &[table, "tenant_id"])),
-                self.q("tenant_id")
-            ),
-            format!("ALTER TABLE {t} ENABLE ROW LEVEL SECURITY"),
-            format!("ALTER TABLE {t} FORCE ROW LEVEL SECURITY"),
-            format!("DROP POLICY IF EXISTS majan_tenant_isolation ON {t}"),
-            format!(
-                "CREATE POLICY majan_tenant_isolation ON {t} USING ({rule}) WITH CHECK ({rule})"
-            ),
-        ]
-    }
-
-    /// Converts an existing table to tenant isolation; rows without a tenant
-    /// go to `default_tenant`. Idempotent.
-    pub fn tenant_retrofit_ddl(&self, table: &str, default_tenant: i64) -> Vec<String> {
-        let t = self.q(table);
-        let col = self.q("tenant_id");
-        let mut ddl = vec![
-            format!("ALTER TABLE {t} ADD COLUMN IF NOT EXISTS {col} bigint"),
-            format!("UPDATE {t} SET {col} = {default_tenant} WHERE {col} IS NULL"),
-            format!("ALTER TABLE {t} ALTER COLUMN {col} SET NOT NULL"),
-        ];
-        ddl.extend(self.tenant_isolation_ddl(table));
-        ddl
-    }
-
     fn column_sql(&self, table: &str, f: &Field) -> CoreResult<String> {
-        self.column_sql_with(table, f, true)
-    }
-
-    /// Column definition; `with_fk: false` leaves out the m2o foreign key so
-    /// it can be added once every table exists (see [`Planner::build_all`]).
-    fn column_sql_with(&self, table: &str, f: &Field, with_fk: bool) -> CoreResult<String> {
         let kind = if f.translations.is_some() {
             FieldType::Json
         } else {
@@ -202,8 +143,7 @@ impl<'a> Planner<'a> {
                 .ok_or_else(|| CoreError::InvalidConfig("unsupported default".into()))?;
             col.push_str(&format!(" DEFAULT {lit}"));
         }
-        // With tenants, uniqueness is per tenant: a table constraint added by the caller.
-        if f.unique && !self.tenant_column {
+        if f.unique {
             col.push_str(&format!(
                 " CONSTRAINT {} UNIQUE",
                 self.q(&object_name("uq", &[table, f.name.as_str()]))
@@ -214,7 +154,6 @@ impl<'a> Planner<'a> {
             on_delete,
             ..
         }) = &f.relation
-            && with_fk
         {
             col.push_str(&format!(
                 " CONSTRAINT {} REFERENCES {}({}) ON DELETE {}",
@@ -247,18 +186,14 @@ impl<'a> Planner<'a> {
         )
     }
 
-    /// The unique index that keeps a single-item collection at one row (one
-    /// per tenant in shared tenancy; soft-deleted rows do not count).
+    /// The unique index that keeps a single-item collection at one row
+    /// (soft-deleted rows do not count).
     fn single_index(&self, c: &Collection) -> Option<String> {
         if !c.meta.singleton {
             return None;
         }
         let owner = c.name.as_str();
-        let key = if self.tenant_column {
-            self.q("tenant_id")
-        } else {
-            format!("({} IS NOT NULL)", self.q("id"))
-        };
+        let key = format!("({} IS NOT NULL)", self.q("id"));
         let only_live = if c.soft_delete {
             format!(" WHERE {} IS NULL", self.q("deleted_at"))
         } else {
@@ -399,10 +334,10 @@ impl<'a> Planner<'a> {
                     Some(t) => t.clone(),
                     None => Ident::parse(&dt)?,
                 };
-                let fixed = |c: &Ident| matches!(c.as_str(), "id" | "tenant_id");
+                let fixed = |c: &Ident| c.as_str() == "id";
                 if h == t || fixed(&h) || fixed(&t) {
                     return Err(CoreError::InvalidConfig(format!(
-                        "junction columns `{h}` and `{t}` must differ from each other, `id` and `tenant_id`"
+                        "junction columns `{h}` and `{t}` must differ from each other and from `id`"
                     )));
                 }
                 *junction = Some(j);
@@ -511,151 +446,6 @@ impl<'a> Planner<'a> {
         Ok(())
     }
 
-    /// DDL that builds every user collection of the catalog in an empty
-    /// schema (a new tenant's schema): all tables first, then foreign keys
-    /// (so relations may point at each other in any order, even in cycles),
-    /// then m2m junction tables (once each) and tenant isolation. The result
-    /// matches what the individual edits created, constraint names included.
-    pub fn build_all(&self) -> CoreResult<Vec<String>> {
-        let user: Vec<&Collection> = self
-            .catalog
-            .values()
-            .filter(|c| !crate::schema::is_system_collection(c.name.as_str()))
-            .collect();
-        let (mut tables, mut keys, mut junctions, mut isolation) =
-            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        let mut seen_junctions = BTreeSet::new();
-        // Adopted tables already exist; only their junctions (below) are Majan's.
-        for c in user.iter().filter(|c| !c.is_adopted()) {
-            let owner = c.name.as_str();
-            let mut cols = vec![
-                format!("{} bigserial PRIMARY KEY", self.q("id")),
-                format!(
-                    "{} timestamptz NOT NULL DEFAULT now()",
-                    self.q("created_at")
-                ),
-                format!(
-                    "{} timestamptz NOT NULL DEFAULT now()",
-                    self.q("updated_at")
-                ),
-            ];
-            if self.tenant_column {
-                cols.push(format!("{} bigint NOT NULL", self.q("tenant_id")));
-            }
-            if c.soft_delete {
-                cols.push(format!("{} timestamptz NULL", self.q("deleted_at")));
-            }
-            for f in c.fields.iter().filter(|f| !f.is_alias()) {
-                cols.push(self.column_sql_with(owner, f, false)?);
-                if let Some(Relation::M2o {
-                    collection,
-                    on_delete,
-                    ..
-                }) = &f.relation
-                {
-                    keys.push(format!(
-                        "ALTER TABLE {} ADD CONSTRAINT {} FOREIGN KEY ({}) REFERENCES {}({}) ON DELETE {}",
-                        self.q(owner),
-                        self.q(&object_name("fk", &[owner, f.name.as_str()])),
-                        self.q(f.name.as_str()),
-                        self.table_ref(collection.as_str()),
-                        self.q("id"),
-                        on_delete.as_sql()
-                    ));
-                    keys.push(self.fk_index(owner, f.name.as_str()));
-                }
-            }
-            if self.tenant_column {
-                for f in c.fields.iter().filter(|f| f.unique && !f.is_alias()) {
-                    cols.push(format!(
-                        "CONSTRAINT {} UNIQUE ({})",
-                        self.q(&object_name("uq", &[owner, f.name.as_str()])),
-                        self.unique_columns(f.name.as_str())
-                    ));
-                }
-                isolation.extend(self.tenant_isolation_ddl(owner));
-            }
-            tables.push(format!(
-                "CREATE TABLE {} ({})",
-                self.q(owner),
-                cols.join(", ")
-            ));
-            keys.extend(self.search_indexes(c));
-            keys.extend(self.single_index(c));
-            // The owning side of an m2m (the one that named a reverse, or the
-            // only side) created the junction; its mirror has `reverse: None`.
-            let mut m2m: Vec<&Field> = c
-                .fields
-                .iter()
-                .filter(|f| f.relation.as_ref().and_then(Relation::junction).is_some())
-                .collect();
-            m2m.sort_by_key(|f| {
-                !matches!(
-                    &f.relation,
-                    Some(Relation::M2m {
-                        reverse: Some(_),
-                        ..
-                    })
-                )
-            });
-            for f in m2m {
-                let rel = f.relation.as_ref().expect("filtered above");
-                let (j, h, t) = rel.junction().expect("filtered above");
-                if self.is_mirror(owner, f) || !seen_junctions.insert(j.to_string()) {
-                    continue;
-                }
-                junctions.extend(self.junction_ddl(
-                    owner,
-                    rel.related().as_str(),
-                    j.as_str(),
-                    h.as_str(),
-                    t.as_str(),
-                ));
-            }
-        }
-        // Mirrors whose owner was skipped above still need their junction.
-        for c in &user {
-            for f in &c.fields {
-                if let Some(rel) = &f.relation
-                    && let Some((j, h, t)) = rel.junction()
-                    && seen_junctions.insert(j.to_string())
-                {
-                    junctions.extend(self.junction_ddl(
-                        c.name.as_str(),
-                        rel.related().as_str(),
-                        j.as_str(),
-                        h.as_str(),
-                        t.as_str(),
-                    ));
-                }
-            }
-        }
-        tables.extend(keys);
-        tables.extend(junctions);
-        tables.extend(isolation);
-        Ok(tables)
-    }
-
-    /// True for the m2m alias the planner added on the other side of a
-    /// relation (`reverse: None`, pointing back at a field that names it).
-    fn is_mirror(&self, owner: &str, f: &Field) -> bool {
-        let Some(Relation::M2m {
-            collection,
-            junction,
-            reverse: None,
-            ..
-        }) = &f.relation
-        else {
-            return false;
-        };
-        self.catalog.get(collection.as_str()).is_some_and(|other| {
-            other.fields.iter().any(|g| {
-                matches!(&g.relation, Some(Relation::M2m { collection: back, junction: j, reverse: Some(rev), .. })
-                    if back.as_str() == owner && j == junction && rev == &f.name)
-            })
-        })
-    }
-
     pub fn create_collection(&self, mut c: Collection) -> CoreResult<SchemaPlan> {
         Ident::parse_user(c.name.as_str())?;
         if c.is_adopted() {
@@ -699,9 +489,6 @@ impl<'a> Planner<'a> {
                 self.q("updated_at")
             ),
         ];
-        if self.tenant_column {
-            cols.push(format!("{} bigint NOT NULL", self.q("tenant_id")));
-        }
         if c.soft_delete {
             cols.push(format!("{} timestamptz NULL", self.q("deleted_at")));
         }
@@ -712,24 +499,12 @@ impl<'a> Planner<'a> {
                 after.push(self.fk_index(&owner, f.name.as_str()));
             }
         }
-        if self.tenant_column {
-            for f in c.fields.iter().filter(|f| f.unique && !f.is_alias()) {
-                cols.push(format!(
-                    "CONSTRAINT {} UNIQUE ({})",
-                    self.q(&object_name("uq", &[&owner, f.name.as_str()])),
-                    self.unique_columns(f.name.as_str())
-                ));
-            }
-        }
         plan.ddl.push(format!(
             "CREATE TABLE {} ({})",
             self.q(&owner),
             cols.join(", ")
         ));
         plan.ddl.extend(after);
-        if self.tenant_column {
-            plan.ddl.extend(self.tenant_isolation_ddl(&owner));
-        }
         plan.ddl.extend(self.search_indexes(&c));
         plan.ddl.extend(self.single_index(&c));
         for f in c.fields.clone() {
@@ -834,14 +609,6 @@ impl<'a> Planner<'a> {
                 plan.ddl
                     .push(self.fk_index(collection, field.name.as_str()));
             }
-            if field.unique && self.tenant_column {
-                plan.ddl.push(format!(
-                    "ALTER TABLE {} ADD CONSTRAINT {} UNIQUE ({})",
-                    self.q(collection),
-                    self.q(&object_name("uq", &[collection, field.name.as_str()])),
-                    self.unique_columns(field.name.as_str())
-                ));
-            }
             if let Some(m) = c.meta.search
                 && crate::search::is_searchable(&field)
             {
@@ -932,10 +699,7 @@ impl<'a> Planner<'a> {
             if f.unique != before.unique {
                 let cname = self.q(&object_name("uq", &[collection, name]));
                 plan.ddl.push(if f.unique {
-                    format!(
-                        "ALTER TABLE {t} ADD CONSTRAINT {cname} UNIQUE ({})",
-                        self.unique_columns(name)
-                    )
+                    format!("ALTER TABLE {t} ADD CONSTRAINT {cname} UNIQUE ({col})")
                 } else {
                     format!("ALTER TABLE {t} DROP CONSTRAINT IF EXISTS {cname}")
                 });
@@ -1265,98 +1029,10 @@ mod tests {
         }
     }
 
-    type Step = dyn Fn(&Planner<'_>) -> CoreResult<SchemaPlan>;
-
-    #[test]
-    fn build_all_recreates_a_model_built_step_by_step() {
-        for tenant in [false, true] {
-            let mut cat = Catalog::new();
-            let mut incremental = Vec::new();
-            let steps: Vec<Box<Step>> = vec![
-                Box::new(|p| {
-                    p.create_collection(coll(json!({"name": "authors", "fields": [{"name": "name", "type": "string", "unique": true}]})))
-                }),
-                Box::new(|p| {
-                    p.create_collection(coll(
-                        json!({"name": "tags", "fields": [{"name": "label", "type": "string"}]}),
-                    ))
-                }),
-                Box::new(|p| {
-                    p.create_collection(coll(json!({"name": "books", "soft_delete": true, "fields": [
-                    {"name": "title", "type": "string"},
-                    {"name": "writer", "type": "big_integer", "nullable": true,
-                     "relation": {"kind": "m2o", "collection": "authors", "on_delete": "cascade", "reverse": "books"}},
-                    {"name": "topics", "type": "alias", "relation": {"kind": "m2m", "collection": "tags", "reverse": "books"}}
-                ]})))
-                }),
-                // A cycle: authors -> books -> authors.
-                Box::new(|p| {
-                    p.add_field(
-                        "authors",
-                        field(
-                            json!({"name": "favorite", "type": "big_integer", "nullable": true,
-                    "relation": {"kind": "m2o", "collection": "books", "on_delete": "set_null"}}),
-                        ),
-                    )
-                }),
-            ];
-            for step in &steps {
-                let plan = step(&Planner::new(&Postgres, &cat, tenant)).unwrap();
-                incremental.extend(plan.ddl.clone());
-                absorb(&mut cat, &plan);
-            }
-            let all = Planner::new(&Postgres, &cat, tenant).build_all().unwrap();
-
-            let first_fk = all.iter().position(|s| s.contains("FOREIGN KEY")).unwrap();
-            let last_table = all
-                .iter()
-                .rposition(|s| s.starts_with("CREATE TABLE") && !s.contains("book_tag"))
-                .unwrap();
-            assert!(last_table < first_fk, "tables before keys: {all:#?}");
-            for t in ["authors", "tags", "books"] {
-                let create = all
-                    .iter()
-                    .find(|s| s.starts_with(&format!("CREATE TABLE \"{t}\"")))
-                    .unwrap();
-                assert!(!create.contains("REFERENCES"), "{create}");
-            }
-            // Same junction table, created once, exactly as the edit created it.
-            let junction = |v: &[String]| {
-                v.iter()
-                    .filter(|s| s.starts_with("CREATE TABLE \"book_tag\""))
-                    .cloned()
-                    .collect::<Vec<_>>()
-            };
-            assert_eq!(junction(&all), junction(&incremental));
-            assert_eq!(junction(&all).len(), 1);
-            // Same constraint and index names, so later edits find them.
-            for name in [
-                object_name("fk", &["books", "writer"]),
-                object_name("fk", &["authors", "favorite"]),
-                object_name("ix", &["books", "writer"]),
-            ] {
-                assert!(all.iter().any(|s| s.contains(&name)), "{name} missing");
-                assert!(
-                    incremental.iter().any(|s| s.contains(&name)),
-                    "{name} not in edits"
-                );
-            }
-            assert!(
-                all.iter()
-                    .any(|s| s.contains("\"deleted_at\" timestamptz NULL"))
-            );
-            assert_eq!(all.iter().any(|s| s.contains("ROW LEVEL SECURITY")), tenant);
-            assert!(
-                all.iter()
-                    .any(|s| s.contains(&object_name("uq", &["authors", "name"])))
-            );
-        }
-    }
-
     #[test]
     fn creates_table_with_foreign_keys_and_junction() {
         let cat = sample_catalog();
-        let p = Planner::new(&Postgres, &cat, false);
+        let p = Planner::new(&Postgres, &cat);
         let plan = p
             .create_collection(coll(json!({"name": "books", "fields": [
                 {"name": "title", "type": "string", "unique": true, "default": "Untitled"},
@@ -1409,7 +1085,7 @@ mod tests {
     #[test]
     fn self_relations_work() {
         let cat = Catalog::new();
-        let plan = Planner::new(&Postgres, &cat, false)
+        let plan = Planner::new(&Postgres, &cat)
             .create_collection(coll(json!({"name": "people", "fields": [
                 {"name": "name", "type": "string"},
                 {"name": "manager", "type": "big_integer", "nullable": true,
@@ -1433,7 +1109,7 @@ mod tests {
     #[test]
     fn m2m_names_follow_laravel() {
         let cat = sample_catalog();
-        let p = Planner::new(&Postgres, &cat, false);
+        let p = Planner::new(&Postgres, &cat);
         let plan = p
             .create_collection(coll(json!({"name": "categories", "fields": [
                 {"name": "label", "type": "string"},
@@ -1458,8 +1134,8 @@ mod tests {
     #[test]
     fn m2m_rejects_bad_junction_columns() {
         let cat = sample_catalog();
-        let p = Planner::new(&Postgres, &cat, false);
-        for (h, t) in [("same", "same"), ("id", "tag_id"), ("category_id", "tenant_id")] {
+        let p = Planner::new(&Postgres, &cat);
+        for (h, t) in [("same", "same"), ("id", "tag_id"), ("category_id", "id")] {
             let r = p.create_collection(coll(json!({"name": "categories", "fields": [
                 {"name": "tags", "type": "alias", "relation": {"kind": "m2m", "collection": "tags", "here": h, "there": t}}
             ]})));
@@ -1474,7 +1150,7 @@ mod tests {
     #[test]
     fn rejects_invalid_relations() {
         let cat = sample_catalog();
-        let p = Planner::new(&Postgres, &cat, false);
+        let p = Planner::new(&Postgres, &cat);
         assert!(
             p.add_field(
                 "posts",
@@ -1510,7 +1186,7 @@ mod tests {
     #[test]
     fn adds_columns_and_relations_to_existing_collections() {
         let cat = sample_catalog();
-        let p = Planner::new(&Postgres, &cat, false);
+        let p = Planner::new(&Postgres, &cat);
         let plan = p
             .add_field(
                 "posts",
@@ -1537,7 +1213,7 @@ mod tests {
     #[test]
     fn updates_constraints() {
         let cat = sample_catalog();
-        let p = Planner::new(&Postgres, &cat, false);
+        let p = Planner::new(&Postgres, &cat);
         let patch: FieldPatch =
             serde_json::from_value(json!({"nullable": true, "unique": true, "default": null}))
                 .unwrap();
@@ -1571,7 +1247,7 @@ mod tests {
     #[test]
     fn literal_defaults_are_escaped() {
         let cat = sample_catalog();
-        let p = Planner::new(&Postgres, &cat, false);
+        let p = Planner::new(&Postgres, &cat);
         let patch: FieldPatch =
             serde_json::from_value(json!({"default": "it's'); DROP TABLE x; --", "rules": {}}))
                 .unwrap();
@@ -1593,14 +1269,14 @@ mod tests {
             ..Default::default()
         };
         let mut cat = sample_catalog();
-        let p = Planner::new(&Postgres, &cat, false);
+        let p = Planner::new(&Postgres, &cat);
         assert!(p.update_collection("posts", meta(json!({"type": "kanban", "group": "title"}))).is_err());
         assert!(p.update_collection("posts", meta(json!({"type": "calendar", "start": "status"}))).is_err());
         let plan = p.update_collection("posts", meta(json!({"type": "kanban", "group": "status", "title": "title"}))).unwrap();
         cat.insert("posts".into(), plan.upsert[0].clone());
 
         // A rename follows into the layout and the default sort.
-        let p = Planner::new(&Postgres, &cat, false);
+        let p = Planner::new(&Postgres, &cat);
         let renamed = p.rename_field("posts", "status", "stage").unwrap().upsert[0].clone();
         assert_eq!(renamed.meta.layout, Some(lay(json!({"type": "kanban", "group": "stage", "title": "title"}))));
         assert_eq!(renamed.meta.sort_field.as_deref(), Some("-stage"));
@@ -1619,7 +1295,7 @@ mod tests {
         tags.meta.layout = Some(lay(json!({"type": "table", "columns": ["label", "posts"]})));
         let mut cat2 = cat.clone();
         cat2.insert("tags".into(), tags);
-        let plan = Planner::new(&Postgres, &cat2, false).delete_field("posts", "tags").unwrap();
+        let plan = Planner::new(&Postgres, &cat2).delete_field("posts", "tags").unwrap();
         let tags = plan.upsert.iter().find(|c| c.name.as_str() == "tags").unwrap();
         assert_eq!(tags.meta.layout, Some(lay(json!({"type": "table", "columns": ["label"]}))));
 
@@ -1632,7 +1308,7 @@ mod tests {
     #[test]
     fn renaming_an_m2o_updates_reverse_aliases() {
         let cat = sample_catalog();
-        let plan = Planner::new(&Postgres, &cat, false)
+        let plan = Planner::new(&Postgres, &cat)
             .rename_field("posts", "author", "writer")
             .unwrap();
         assert_eq!(
@@ -1653,7 +1329,7 @@ mod tests {
     #[test]
     fn deleting_fields_cleans_up() {
         let cat = sample_catalog();
-        let p = Planner::new(&Postgres, &cat, false);
+        let p = Planner::new(&Postgres, &cat);
         let plan = p.delete_field("posts", "tags").unwrap();
         assert_eq!(plan.ddl, vec!["DROP TABLE IF EXISTS \"posts_tags\""]);
         let plan = p.delete_field("posts", "author").unwrap();
@@ -1671,7 +1347,7 @@ mod tests {
     #[test]
     fn referenced_collections_cannot_be_dropped() {
         let cat = sample_catalog();
-        let p = Planner::new(&Postgres, &cat, false);
+        let p = Planner::new(&Postgres, &cat);
         let err = p.delete_collection("authors").unwrap_err().to_string();
         assert!(err.contains("posts.author"), "{err}");
         let plan = p.delete_collection("comments").unwrap();
@@ -1687,7 +1363,7 @@ mod tests {
     fn file_fields_reference_the_files_table() {
         let mut cat = sample_catalog();
         cat.insert("majan_files".into(), crate::schema::files_collection());
-        let p = Planner::new(&Postgres, &cat, false);
+        let p = Planner::new(&Postgres, &cat);
         let plan = p
             .add_field("posts", field(json!({"name": "cover", "type": "big_integer", "nullable": true,
                 "meta": {"interface": "image"}, "relation": {"kind": "m2o", "collection": "majan_files"}})))
@@ -1719,7 +1395,7 @@ mod tests {
     #[test]
     fn reorders_fields() {
         let cat = sample_catalog();
-        let plan = Planner::new(&Postgres, &cat, false)
+        let plan = Planner::new(&Postgres, &cat)
             .reorder_fields("posts", &["slug".into(), "title".into()])
             .unwrap();
         let names: Vec<_> = plan.upsert[0]
@@ -1731,47 +1407,17 @@ mod tests {
     }
 
     #[test]
-    fn tenant_tables_get_rls_and_per_tenant_uniqueness() {
+    fn unique_fields_get_a_column_constraint() {
         let cat = Catalog::new();
-        let p = Planner::new(&Postgres, &cat, true);
+        let p = Planner::new(&Postgres, &cat);
         let c: Collection = serde_json::from_value(serde_json::json!({
             "name": "shops",
             "fields": [{"name": "slug", "type": "string", "unique": true}]
         }))
         .unwrap();
         let ddl = p.create_collection(c).unwrap().ddl.join(";\n");
-        assert!(ddl.contains(r#""tenant_id" bigint NOT NULL"#), "{ddl}");
-        assert!(ddl.contains(r#"UNIQUE ("tenant_id", "slug")"#), "{ddl}");
-        assert!(
-            !ddl.contains(r#""slug" varchar(255) NOT NULL CONSTRAINT"#),
-            "{ddl}"
-        );
-        assert!(ddl.contains("ENABLE ROW LEVEL SECURITY"));
-        assert!(ddl.contains("FORCE ROW LEVEL SECURITY"));
-        assert!(ddl.contains("CREATE POLICY majan_tenant_isolation"));
-        assert!(ddl.contains("NULLIF(current_setting('majan.tenant_id', true), '')::bigint"));
-
-        let single = Planner::new(&Postgres, &cat, false);
-        let c: Collection = serde_json::from_value(serde_json::json!({
-            "name": "shops",
-            "fields": [{"name": "slug", "type": "string", "unique": true}]
-        }))
-        .unwrap();
-        let ddl = single.create_collection(c).unwrap().ddl.join(";\n");
-        assert!(
-            !ddl.contains("tenant_id") && !ddl.contains("ROW LEVEL"),
-            "{ddl}"
-        );
-    }
-
-    #[test]
-    fn retrofit_is_idempotent_and_backfills() {
-        let cat = Catalog::new();
-        let p = Planner::new(&Postgres, &cat, true);
-        let ddl = p.tenant_retrofit_ddl("posts", 1).join(";\n");
-        assert!(ddl.contains(r#"ADD COLUMN IF NOT EXISTS "tenant_id" bigint"#));
-        assert!(ddl.contains(r#"SET "tenant_id" = 1 WHERE "tenant_id" IS NULL"#));
-        assert!(ddl.contains("DROP POLICY IF EXISTS majan_tenant_isolation"));
+        let uq = object_name("uq", &["shops", "slug"]);
+        assert!(ddl.contains(&format!("CONSTRAINT \"{uq}\" UNIQUE")), "{ddl}");
     }
 
     #[test]
@@ -1781,9 +1427,9 @@ mod tests {
             {"name": "status", "type": "string"},
             {"name": "address", "type": "text", "nullable": true, "meta": {"group": "ship", "conditions": [{"when": {"field": "status", "op": "eq", "value": "sent"}, "required": true}]}}
         ]}));
-        let plan = Planner::new(&Postgres, &cat, false).create_collection(orders).unwrap();
+        let plan = Planner::new(&Postgres, &cat).create_collection(orders).unwrap();
         cat.insert("orders".into(), plan.upsert[0].clone());
-        let p = Planner::new(&Postgres, &cat, false);
+        let p = Planner::new(&Postgres, &cat);
         let renamed = p.rename_field("orders", "status", "stage").unwrap();
         assert_eq!(renamed.upsert[0].fields[1].meta.conditions[0].when.field, "stage");
         let deleted = p.delete_field("orders", "status").unwrap();
@@ -1798,7 +1444,7 @@ mod tests {
     fn search_indexes_follow_the_model() {
         let mut cat = Catalog::new();
         let fts = |c: &str, f: &str| object_name("fts", &[c, f]);
-        let created = Planner::new(&Postgres, &cat, false)
+        let created = Planner::new(&Postgres, &cat)
             .create_collection(coll(json!({"name": "books", "meta": {"search": {}}, "fields": [
                 {"name": "title", "type": "string"},
                 {"name": "pages", "type": "integer"},
@@ -1811,18 +1457,14 @@ mod tests {
         assert!(idx[1].contains("public.majan_json_text(\"blurb\")"), "{}", idx[1]);
         absorb(&mut cat, &created);
 
-        // build_all (a new tenant schema) builds the same indexes.
-        let all = Planner::new(&Postgres, &cat, true).build_all().unwrap();
-        assert_eq!(all.iter().filter(|d| d.contains("USING gin")).count(), 2);
-
-        let p = Planner::new(&Postgres, &cat, false);
+        let p = Planner::new(&Postgres, &cat);
         let added = p.add_field("books", field(json!({"name": "isbn", "type": "string", "nullable": true}))).unwrap();
         assert!(added.ddl.iter().any(|d| d.contains(&fts("books", "isbn"))), "{:?}", added.ddl);
         let num = p.add_field("books", field(json!({"name": "year", "type": "integer", "nullable": true}))).unwrap();
         assert!(!num.ddl.iter().any(|d| d.contains("gin")));
         absorb(&mut cat, &added);
 
-        let p = Planner::new(&Postgres, &cat, false);
+        let p = Planner::new(&Postgres, &cat);
         let renamed = p.rename_field("books", "isbn", "code").unwrap();
         assert!(renamed.ddl.iter().any(|d| d.contains("ALTER INDEX IF EXISTS") && d.contains(&fts("books", "isbn")) && d.contains(&fts("books", "code"))), "{:?}", renamed.ddl);
 
@@ -1858,7 +1500,7 @@ mod tests {
     #[test]
     fn adopted_tables_are_never_changed() {
         let cat = adopted_catalog();
-        let p = Planner::new(&Postgres, &cat, false);
+        let p = Planner::new(&Postgres, &cat);
         let col = field(json!({"name": "body", "type": "text", "nullable": true}));
         assert!(p.add_field("posts", col).is_err());
         assert!(p.rename_field("posts", "title", "name").is_err());
@@ -1880,13 +1522,12 @@ mod tests {
         let mut c = cat["posts"].clone();
         c.name = Ident::parse("copy").unwrap();
         assert!(p.create_collection(c).is_err());
-        assert!(p.build_all().unwrap().is_empty());
     }
 
     #[test]
     fn relations_to_adopted_tables_use_the_qualified_name() {
         let cat = adopted_catalog();
-        let p = Planner::new(&Postgres, &cat, false);
+        let p = Planner::new(&Postgres, &cat);
         let c: Collection = serde_json::from_value(json!({
             "name": "reviews",
             "fields": [
@@ -1970,7 +1611,7 @@ mod kinds_tests {
         }))
         .unwrap();
         let empty = Catalog::new();
-        let plain = Planner::new(&Postgres, &empty, false)
+        let plain = Planner::new(&Postgres, &empty)
             .create_collection(c.clone())
             .unwrap();
         let ix = object_name("single", &["home"]);
@@ -1981,20 +1622,9 @@ mod kinds_tests {
             "{:?}",
             plain.ddl
         );
-        let shared = Planner::new(&Postgres, &empty, true)
-            .create_collection(c.clone())
-            .unwrap();
-        assert!(
-            shared
-                .ddl
-                .iter()
-                .any(|d| d.contains(&ix) && d.contains("(\"tenant_id\")")),
-            "{:?}",
-            shared.ddl
-        );
 
         let cat = catalog_with(c.clone());
-        let p = Planner::new(&Postgres, &cat, false);
+        let p = Planner::new(&Postgres, &cat);
         let mut meta = c.meta.clone();
         meta.singleton = false;
         let off = p
@@ -2026,6 +1656,5 @@ mod kinds_tests {
             )
             .unwrap();
         assert!(same.ddl.is_empty(), "{:?}", same.ddl);
-        assert!(p.build_all().unwrap().iter().any(|d| d.contains(&ix)));
     }
 }

@@ -6,9 +6,8 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { FormRow, Input } from '@/components/ui/input'
 import { ErrorNote } from '@/components/ui/misc'
-import { api, ApiError, auth } from '@/lib/api'
+import { api, ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { useApplyBranding } from '@/lib/branding'
 import { useServerInfo } from '@/lib/server-info'
 import { usePreferences } from '@/providers/preferences'
 
@@ -39,21 +38,14 @@ export function LoginPage({ notice }: { notice?: ReactNode } = {}) {
   const [phone, setPhone] = useState('')
   const [code, setCode] = useState('')
   const [sent, setSent] = useState(false)
-  const [tenant, setTenant] = useState(auth.tenant ?? '')
-  // A tenant named by the address (subdomain or own domain) needs no workspace field.
-  const multi = !!info.data && info.data.tenancy !== 'single' && !info.data.tenant_from_address
-  const brand = info.data?.branding ?? null
-  useApplyBranding(brand)
   const providers = useQuery({
     queryKey: ['oauth-providers'],
     queryFn: () => api.get<{ data: { id: string; label: string }[] }>('/auth/oauth/providers').then((r) => r.data),
     retry: false,
   })
 
-  const withTenant = () => auth.setTenant(multi && tenant.trim() ? tenant.trim() : null)
   const run = useMutation({
     mutationFn: async (step: 'password' | 'send' | 'verify' | 'passkey' | string) => {
-      withTenant()
       if (step === 'password') return accept(await api.post<{ token: string; user: AppUser }>('/auth/login', { email, password }))
       if (step === 'send') {
         await api.post('/auth/otp/send', { phone })
@@ -77,8 +69,8 @@ export function LoginPage({ notice }: { notice?: ReactNode } = {}) {
         <div className="absolute inset-0 opacity-25 [background:radial-gradient(60rem_30rem_at_120%_-10%,white,transparent_60%),radial-gradient(40rem_25rem_at_-20%_110%,white,transparent_60%)]" />
         <div className="relative flex h-full flex-col justify-between p-12">
           <div className="flex items-center gap-2 text-lg font-semibold">
-            <img src={brand?.logo ?? `${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-9 rounded-lg bg-white object-contain p-1" />
-            {brand?.name ?? info.data?.name ?? 'Majan'}
+            <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-9 rounded-lg bg-white object-contain p-1" />
+            {info.data?.name ?? 'Majan'}
           </div>
           <div className="max-w-md">
             <h1 className="text-4xl font-semibold leading-tight tracking-tight">{t('app_panel.welcome_title')}</h1>
@@ -92,12 +84,6 @@ export function LoginPage({ notice }: { notice?: ReactNode } = {}) {
         <div className="flex flex-1 items-center justify-center px-6 pb-16">
           <div className="w-full max-w-sm">
             {notice && <div role="note" className="mb-6 rounded-lg border bg-muted px-4 py-3 text-sm">{notice}</div>}
-            {brand && (
-              <div className="mb-6 flex items-center gap-2 font-semibold lg:hidden">
-                {brand.logo && <img src={brand.logo} alt="" className="size-8 object-contain" />}
-                {brand.name}
-              </div>
-            )}
             <h2 className="text-2xl font-semibold tracking-tight">{t('app_panel.sign_in')}</h2>
             <p className="mt-1 text-sm text-muted-foreground">{t('app_panel.sign_in_hint')}</p>
 
@@ -111,11 +97,6 @@ export function LoginPage({ notice }: { notice?: ReactNode } = {}) {
             </div>
 
             <form className="mt-5 space-y-4" onSubmit={submit}>
-              {multi && (
-                <FormRow label={t('app_panel.workspace')} hint={t('app_panel.workspace_hint')}>
-                  <Input dir="ltr" value={tenant} onChange={(e) => setTenant(e.target.value)} autoComplete="organization" />
-                </FormRow>
-              )}
               {mode === 'password' ? (
                 <>
                   <FormRow label={t('auth.email')}>

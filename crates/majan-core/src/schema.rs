@@ -426,7 +426,7 @@ pub const SYSTEM_COLUMNS: &[(&str, FieldType)] = &[
 ];
 
 fn is_system_column(name: &str) -> bool {
-    SYSTEM_COLUMNS.iter().any(|(n, _)| *n == name) || name == "tenant_id" || name == "deleted_at"
+    SYSTEM_COLUMNS.iter().any(|(n, _)| *n == name) || name == "deleted_at"
 }
 
 impl Collection {
@@ -491,10 +491,6 @@ impl Collection {
         }
         if let Some((n, kind)) = SYSTEM_COLUMNS.iter().find(|(n, _)| *n == name) {
             return Ok(FieldRef::system(n, *kind));
-        }
-        // Only the server sets it (tenant scope); payloads with it are rejected.
-        if name == "tenant_id" {
-            return Ok(FieldRef::system("tenant_id", FieldType::BigInteger));
         }
         Err(CoreError::UnknownField {
             collection: self.name.to_string(),

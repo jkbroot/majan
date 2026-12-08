@@ -25,7 +25,7 @@ pub const MAX_PER_ITEM: usize = 20;
 pub const MAX_NAME: usize = 100;
 
 /// Columns no version may set.
-const FIXED: &[&str] = &["id", "created_at", "updated_at", "tenant_id", "deleted_at"];
+const FIXED: &[&str] = &["id", "created_at", "updated_at", "deleted_at"];
 
 fn bad(msg: String) -> CoreError {
     CoreError::InvalidConfig(format!("version: {msg}"))
@@ -195,7 +195,6 @@ mod tests {
             json!({"tags": [1]}),
             json!({"id": 9}),
             json!({"ghost": 1}),
-            json!({"tenant_id": 2}),
         ] {
             assert!(
                 clean_patch(&c, &obj(bad.clone()), |_| true).is_err(),

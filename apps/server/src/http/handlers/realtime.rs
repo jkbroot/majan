@@ -57,7 +57,7 @@ pub async fn admin(Authenticated(admin): Authenticated<Admin>, engine: Inject<En
     let principal = admin_principal(&admin);
     let ip = request.ip().to_string();
     let access = access::resolve(&engine, &principal, Some(&ip)).await?;
-    Ok(stream(Audience::new(&principal, &access, crate::services::tenancy::current_tenant()), slot()?))
+    Ok(stream(Audience::new(&principal, &access), slot()?))
 }
 
 /// `GET /realtime`: events for an app user (or the public role without a token).
@@ -65,7 +65,7 @@ pub async fn app(engine: Inject<Engine>, request: Request) -> laravel::Result<Ev
     let principal = app_principal(&request).await?;
     let ip = request.ip().to_string();
     let access = access::resolve(&engine, &principal, Some(&ip)).await?;
-    let audience = Audience::new(&principal, &access, crate::services::tenancy::current_tenant());
+    let audience = Audience::new(&principal, &access);
     if !audience.full && audience.readable.is_empty() {
         laravel::abort!(403, "nothing to listen to");
     }

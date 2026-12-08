@@ -268,7 +268,6 @@ function Tester({ endpoint, params }: { endpoint: Endpoint; params: string[] }) 
     const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' }
     if (endpoint.auth.type === 'api_key' && key) headers['X-Api-Key'] = key
     if ((endpoint.auth.type === 'admin' || endpoint.auth.type === 'policies') && auth.token) headers.Authorization = `Bearer ${auth.token}`
-    if (auth.tenant) headers['X-Tenant'] = auth.tenant
     if (endpoint.auth.type === 'app_user' && key) headers.Authorization = `Bearer ${key}`
     const started = performance.now()
     const res = await fetch(url, { method: endpoint.method, headers, body: endpoint.method === 'GET' ? undefined : JSON.stringify(body) })

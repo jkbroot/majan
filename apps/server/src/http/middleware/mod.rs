@@ -125,29 +125,72 @@ mod tests {
     }
 }
 
-/// The address Caddy asks before getting a certificate for a tenant domain
-/// (`docker/Caddyfile`, on-demand TLS). Caddy calls the server directly with
-/// its own `Host`, and the answer builds no URLs, so the host check skips it.
-pub const TLS_ASK_PATH: &str = "/internal/tls-ask";
-
-/// Replaces the framework's `TrustHosts`: the host in `APP_URL` and its
-/// subdomains, as before, plus the custom domains of active tenants. Any
-/// other host is refused (400), so links built from the request never point
-/// at a forged site. Like the framework, `local` and `testing` skip it.
+/// Replaces the framework's `TrustHosts`: only the host in `APP_URL` and its
+/// subdomains. Any other host is refused (400), so links built from the
+/// request never point at a forged site. Like the framework, `local` and
+/// `testing` skip it.
 #[middleware]
 pub async fn trust_hosts(request: Request, next: Next) -> Response {
     use laravel::config::app::Environment;
     use laravel::prelude::IntoResponse as _;
     let config = laravel::config::config();
-    if matches!(config.app.env, Environment::Local | Environment::Testing) || request.uri().path() == TLS_ASK_PATH {
+    if matches!(config.app.env, Environment::Local | Environment::Testing) {
         return next.run(request).await;
     }
     let host = request.host().to_ascii_lowercase();
-    let app_host = majan_core::tenancy::host_of_url(&config.app.url).to_ascii_lowercase();
-    if majan_core::tenancy::is_under(&host, &app_host) || crate::services::tenancy::domain_tenant(&host).await.is_some()
-    {
+    let app_host = host_of_url(&config.app.url).to_ascii_lowercase();
+    if is_under(&host, &app_host) {
         return next.run(request).await;
     }
     tracing::debug!(host, "untrusted host");
     laravel::abort_with(400, "Bad request.").into_response()
+}
+
+/// The host of a URL such as `APP_URL`, without scheme, port or path.
+fn host_of_url(url: &str) -> &str {
+    let authority = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let authority = authority.split(['/', '?', '#']).next().unwrap_or_default();
+    let authority = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    match authority.strip_prefix('[') {
+        Some(rest) => rest
+            .split_once(']')
+            .map_or(authority, |(ip, _)| &authority[..ip.len() + 2]),
+        None => authority.split(':').next().unwrap_or_default(),
+    }
+}
+
+/// Whether `host` is `parent` or one of its subdomains (case-insensitive;
+/// no ports). `evilexample.com` is not under `example.com`.
+fn is_under(host: &str, parent: &str) -> bool {
+    if parent.is_empty() {
+        return false;
+    }
+    let host = host.to_ascii_lowercase();
+    let parent = parent.to_ascii_lowercase();
+    host == parent
+        || host
+            .strip_suffix(&parent)
+            .is_some_and(|rest| rest.len() >= 2 && rest.ends_with('.'))
+}
+
+#[cfg(test)]
+mod host_tests {
+    use super::*;
+
+    #[test]
+    fn hosts_of_urls() {
+        assert_eq!(host_of_url("https://majan.example.com:8443/x"), "majan.example.com");
+        assert_eq!(host_of_url("http://localhost:8080"), "localhost");
+        assert_eq!(host_of_url("http://[::1]:8000"), "[::1]");
+        assert_eq!(host_of_url("example.com"), "example.com");
+    }
+
+    #[test]
+    fn hosts_under_parents() {
+        assert!(is_under("example.com", "example.com"));
+        assert!(is_under("A.Example.com", "example.com"));
+        assert!(!is_under("evilexample.com", "example.com"));
+        assert!(!is_under(".example.com", "example.com"));
+        assert!(!is_under("example.com", ""));
+    }
 }

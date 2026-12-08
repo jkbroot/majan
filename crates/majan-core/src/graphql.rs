@@ -4,7 +4,7 @@
 //! The schema is built per caller from what their policies allow, so
 //! introspection never shows a collection or field they cannot read. Every
 //! root field is answered by one ordinary read (`ReadQuery.fields` with dotted
-//! paths), so relation depth, field permissions, row filters and tenant scope
+//! paths), so relation depth, field permissions and row filters
 //! are enforced by the same compiler as the REST API. Nested relation fields
 //! take no arguments; filters, sorting and paging live on root fields only.
 //!

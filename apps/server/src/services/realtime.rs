@@ -42,28 +42,15 @@ pub enum Event {
         collection: String,
         action: Action,
         keys: Vec<i64>,
-        /// Shared installs: the tenant whose rows changed (`None` = unknown, sent to all).
-        #[serde(default)]
-        tenant: Option<i64>,
     },
     /// New notifications for these admins.
     Notification { admins: Vec<i64> },
     /// The data model changed (collections or fields).
     Schema { collection: Option<String> },
     /// Comments of an item changed (panel admins only).
-    Comments {
-        collection: String,
-        item: i64,
-        #[serde(default)]
-        tenant: Option<i64>,
-    },
+    Comments { collection: String, item: i64 },
     /// Someone opened, left or moved to another field of an item.
-    Presence {
-        collection: String,
-        item: i64,
-        #[serde(default)]
-        tenant: Option<i64>,
-    },
+    Presence { collection: String, item: i64 },
 }
 
 /// Publishes an event. Realtime is best effort: a failure is logged and never
@@ -80,7 +67,7 @@ pub async fn publish(event: Event) {
 
 pub async fn items_changed(collection: &str, action: Action, keys: Vec<i64>) {
     let keys = if keys.len() > MAX_KEYS { vec![] } else { keys };
-    publish(Event::Items { collection: collection.to_owned(), action, keys, tenant: super::tenancy::current_tenant() }).await;
+    publish(Event::Items { collection: collection.to_owned(), action, keys }).await;
 }
 
 // ---- fan-out ------------------------------------------------------------------
@@ -163,12 +150,10 @@ pub struct Audience {
     pub full: bool,
     /// Readable collections; `true` when every read rule has a row filter.
     pub readable: BTreeMap<String, bool>,
-    /// Shared installs: only this tenant's events (`None` = platform, all).
-    pub tenant: Option<i64>,
 }
 
 impl Audience {
-    pub fn new(principal: &Principal, access: &Access, tenant: Option<i64>) -> Self {
+    pub fn new(principal: &Principal, access: &Access) -> Self {
         let admin_id = match principal {
             Principal::Admin { id, .. } => Some(*id),
             _ => None,
@@ -179,18 +164,13 @@ impl Audience {
             let entry = readable.entry(r.collection.clone()).or_insert(true);
             *entry = *entry && filtered;
         }
-        Audience { admin_id, full: access.full, readable, tenant }
+        Audience { admin_id, full: access.full, readable }
     }
 
-    /// Comments and presence: panel admins of the tenant who can read the
-    /// collection; row-filtered readers learn the collection, not the item.
-    fn item_view(&self, name: &'static str, collection: &str, item: i64, tenant: Option<i64>) -> Option<(&'static str, Value)> {
+    /// Comments and presence: panel admins who can read the collection;
+    /// row-filtered readers learn the collection, not the item.
+    fn item_view(&self, name: &'static str, collection: &str, item: i64) -> Option<(&'static str, Value)> {
         self.admin_id?;
-        if let (Some(event_tenant), Some(mine)) = (tenant, self.tenant)
-            && event_tenant != mine
-        {
-            return None;
-        }
         let item = if self.full {
             Some(item)
         } else {
@@ -205,12 +185,7 @@ impl Audience {
     /// The event as this connection should see it, or `None` to skip it.
     pub fn view(&self, event: &Event) -> Option<(&'static str, Value)> {
         match event {
-            Event::Items { collection, action, keys, tenant } => {
-                if let (Some(event_tenant), Some(mine)) = (tenant, self.tenant)
-                    && *event_tenant != mine
-                {
-                    return None;
-                }
+            Event::Items { collection, action, keys } => {
                 let keys = if self.full {
                     keys.clone()
                 } else {
@@ -225,8 +200,8 @@ impl Audience {
             }
             Event::Notification { admins } => self.admin_id.filter(|id| admins.contains(id)).map(|_| ("notification", json!({}))),
             Event::Schema { collection } => self.admin_id.map(|_| ("schema", json!({ "collection": collection }))),
-            Event::Comments { collection, item, tenant } => self.item_view("comments", collection, *item, *tenant),
-            Event::Presence { collection, item, tenant } => self.item_view("presence", collection, *item, *tenant),
+            Event::Comments { collection, item } => self.item_view("comments", collection, *item),
+            Event::Presence { collection, item } => self.item_view("presence", collection, *item),
         }
     }
 }
@@ -241,7 +216,7 @@ mod tests {
     }
 
     fn items(c: &str) -> Event {
-        Event::Items { collection: c.into(), action: Action::Update, keys: vec![7], tenant: None }
+        Event::Items { collection: c.into(), action: Action::Update, keys: vec![7] }
     }
 
     #[test]
@@ -255,7 +230,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let a = Audience::new(&p, &access, None);
+        let a = Audience::new(&p, &access);
         assert_eq!(a.view(&items("posts")).unwrap().1["keys"], json!([7]));
         assert_eq!(a.view(&items("orders")).unwrap().1["keys"], json!([]));
         assert!(a.view(&items("secrets")).is_none());
@@ -268,58 +243,40 @@ mod tests {
     fn an_unfiltered_rule_wins_over_a_filtered_one() {
         let p = Principal::Public;
         let access = Access { rules: vec![rule("posts", Action::Read, Some(json!({ "status": { "_eq": "published" } }))), rule("posts", Action::Read, None)], ..Default::default() };
-        assert_eq!(Audience::new(&p, &access, None).view(&items("posts")).unwrap().1["keys"], json!([7]));
+        assert_eq!(Audience::new(&p, &access).view(&items("posts")).unwrap().1["keys"], json!([7]));
     }
 
     #[test]
     fn admins_get_their_own_notifications_only() {
         let p = Principal::Admin { id: 3, role: "editor".into(), super_admin: false };
-        let a = Audience::new(&p, &Access::default(), None);
+        let a = Audience::new(&p, &Access::default());
         assert!(a.view(&Event::Notification { admins: vec![3, 9] }).is_some());
         assert!(a.view(&Event::Notification { admins: vec![9] }).is_none());
         assert!(a.view(&Event::Schema { collection: None }).is_some());
         assert!(a.view(&items("posts")).is_none());
-        let full = Audience::new(&p, &Access { full: true, ..Default::default() }, None);
+        let full = Audience::new(&p, &Access { full: true, ..Default::default() });
         assert_eq!(full.view(&items("anything")).unwrap().1["keys"], json!([7]));
     }
 
     #[test]
     fn events_round_trip_through_json() {
-        let e = Event::Items { collection: "posts".into(), action: Action::Delete, keys: vec![1, 2], tenant: Some(4) };
+        let e = Event::Items { collection: "posts".into(), action: Action::Delete, keys: vec![1, 2] };
         let text = serde_json::to_string(&e).unwrap();
         assert_eq!(serde_json::from_str::<Event>(&text).unwrap(), e);
     }
 
     #[test]
-    fn tenants_only_hear_their_own_changes() {
-        let p = Principal::Admin { id: 1, role: "admin".into(), super_admin: true };
-        let mut a = Audience::new(&p, &Access { full: true, ..Default::default() }, None);
-        a.tenant = Some(2);
-        let mine = Event::Items { collection: "posts".into(), action: Action::Create, keys: vec![1], tenant: Some(2) };
-        let theirs = Event::Items { collection: "posts".into(), action: Action::Create, keys: vec![1], tenant: Some(3) };
-        assert!(a.view(&mine).is_some());
-        assert!(a.view(&theirs).is_none());
-        a.tenant = None;
-        assert!(a.view(&theirs).is_some(), "platform audiences hear every tenant");
-    }
-
-    #[test]
     fn comments_and_presence_reach_readers_of_the_item_only() {
-        let ev = |t: Option<i64>| Event::Comments { collection: "orders".into(), item: 7, tenant: t };
+        let ev = Event::Comments { collection: "orders".into(), item: 7 };
         let admin = Principal::Admin { id: 3, role: "editor".into(), super_admin: false };
         let plain = Access { rules: vec![rule("orders", Action::Read, None)], ..Default::default() };
         let filtered = Access { rules: vec![rule("orders", Action::Read, Some(json!({ "owner": { "_eq": "$CURRENT_USER" } })))], ..Default::default() };
-        assert_eq!(Audience::new(&admin, &plain, None).view(&ev(None)).unwrap().1["item"], json!(7));
-        assert_eq!(Audience::new(&admin, &filtered, None).view(&ev(None)).unwrap().1["item"], Value::Null, "row-filtered readers do not learn the item");
-        assert!(Audience::new(&admin, &Access::default(), None).view(&ev(None)).is_none(), "no read, no event");
+        assert_eq!(Audience::new(&admin, &plain).view(&ev).unwrap().1["item"], json!(7));
+        assert_eq!(Audience::new(&admin, &filtered).view(&ev).unwrap().1["item"], Value::Null, "row-filtered readers do not learn the item");
+        assert!(Audience::new(&admin, &Access::default()).view(&ev).is_none(), "no read, no event");
         let user = Principal::AppUser { id: 3, role: "editor".into() };
-        assert!(Audience::new(&user, &plain, None).view(&ev(None)).is_none(), "app users never hear them");
-        let mut a = Audience::new(&admin, &plain, None);
-        a.tenant = Some(2);
-        assert!(a.view(&ev(Some(3))).is_none(), "another tenant");
-        assert!(a.view(&ev(Some(2))).is_some());
-        let p = Event::Presence { collection: "orders".into(), item: 7, tenant: Some(2) };
-        assert_eq!(a.view(&p).unwrap().0, "presence");
+        assert!(Audience::new(&user, &plain).view(&ev).is_none(), "app users never hear them");
+        let p = Event::Presence { collection: "orders".into(), item: 7 };
+        assert_eq!(Audience::new(&admin, &plain).view(&p).unwrap().0, "presence");
     }
-
 }

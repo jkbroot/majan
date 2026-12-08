@@ -10,7 +10,7 @@
 //! 2. The provider sends the browser to Majan' callback (built from `APP_URL`,
 //!    never from the request). Majan exchanges the code, verifies the ID token
 //!    (signature, issuer, audience, nonce, expiry) and finds or creates the
-//!    user by (tenant, provider, subject). Emails never link accounts.
+//!    user by (provider, subject). Emails never link accounts.
 //! 3. Majan redirects to the app with a one-time `code` (never a token in a
 //!    URL). The app posts it with its `code_verifier` to get a session token,
 //!    so an intercepted redirect is useless without the verifier.

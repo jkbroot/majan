@@ -18,8 +18,6 @@ pub struct User {
     pub remember_token: Option<RememberToken>,
     /// Application role (app scope), e.g. "customer".
     pub role: String,
-    /// Tenant of the user in `shared_database` installs.
-    pub tenant_id: Option<i64>,
     pub active: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

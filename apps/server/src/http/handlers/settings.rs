@@ -1,5 +1,4 @@
-//! `/admin/settings`: system settings changed from the panel. Platform super
-//! admins only, since the settings apply to every tenant.
+//! `/admin/settings`: system settings changed from the panel. Super admins only.
 use laravel::prelude::*;
 use majan_core::ports::{AuditEntry, AuditLog, SchemaRepository};
 use majan_core::settings::{self, Settings, TransformPolicy};
@@ -77,7 +76,7 @@ async fn body(engine: &Engine) -> laravel::Result<Value> {
         },
         // Changed only in majan.toml or the environment; never secrets.
         "fixed": {
-            "tenancy": p.tenancy, "tenant_resolution": p.tenant_resolution, "features": p.features,
+            "features": p.features,
             "disks": disks,
             "mailer": env("MAIL_MAILER").unwrap_or_else(|| "log".into()),
             "sms_provider": env("SMS_PROVIDER").or_else(|| env("SMS_SENDER")).unwrap_or_else(|| "log".into()),

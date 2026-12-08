@@ -11,7 +11,7 @@ import { FormRow, Input } from '@/components/ui/input'
 import { Badge, EmptyState, ErrorNote, PageHeader, Skeleton } from '@/components/ui/misc'
 import { Switch } from '@/components/ui/switch'
 import { api, ApiError } from '@/lib/api'
-import { useIsPlatformAdmin, useTenants } from '@/features/tenants/use-tenants'
+import { useIsSuperAdmin } from '@/providers/auth'
 
 interface Client {
   id: number
@@ -20,7 +20,6 @@ interface Client {
   redirect_uris: string[]
   trusted: boolean
   confidential: boolean
-  tenant: string | null
   created_at: string
   last_used_at: string | null
 }
@@ -42,13 +41,10 @@ function CopyField({ label, value }: { label: string; value: string }) {
 function NewClientDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
-  const tenants = useTenants()
-  const shared = !!tenants.data?.shared
   const [name, setName] = useState('')
   const [uris, setUris] = useState('')
   const [confidential, setConfidential] = useState(true)
   const [trusted, setTrusted] = useState(false)
-  const [tenant, setTenant] = useState('')
   const [created, setCreated] = useState<Created | null>(null)
   const create = useMutation({
     mutationFn: () => api.post<{ data: Created }>('/admin/oidc/clients', {
@@ -56,7 +52,6 @@ function NewClientDialog({ onClose }: { onClose: () => void }) {
       redirect_uris: uris.split(/\s+/).map((u) => u.trim()).filter(Boolean),
       confidential,
       trusted,
-      ...(shared ? { tenant } : {}),
     }),
     onSuccess: async (r) => {
       setCreated(r.data)
@@ -88,7 +83,7 @@ function NewClientDialog({ onClose }: { onClose: () => void }) {
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>{t('common.cancel')}</Button>
-          <Button disabled={create.isPending || !name.trim() || !uris.trim() || (shared && !tenant)} onClick={() => create.mutate()}>{t('sign_in_apps.register')}</Button>
+          <Button disabled={create.isPending || !name.trim() || !uris.trim()} onClick={() => create.mutate()}>{t('sign_in_apps.register')}</Button>
         </>
       }
     >
@@ -101,14 +96,6 @@ function NewClientDialog({ onClose }: { onClose: () => void }) {
           <textarea dir="ltr" rows={3} className="w-full rounded-md border bg-background px-3 py-2 font-mono text-xs" value={uris}
             placeholder="https://app.example.com/auth/callback" onChange={(e) => setUris(e.target.value)} />
         </FormRow>
-        {shared && (
-          <FormRow label={t('sign_in_apps.tenant')} hint={t('sign_in_apps.tenant_hint')}>
-            <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={tenant} onChange={(e) => setTenant(e.target.value)}>
-              <option value="">—</option>
-              {(tenants.data?.data ?? []).map((x) => <option key={x.id} value={x.slug}>{x.name} ({x.slug})</option>)}
-            </select>
-          </FormRow>
-        )}
         <Switch checked={confidential} onChange={setConfidential} label={t('sign_in_apps.confidential')} hint={t('sign_in_apps.confidential_hint')} />
         <Switch checked={trusted} onChange={setTrusted} label={t('sign_in_apps.trusted')} hint={t('sign_in_apps.trusted_hint')} />
       </div>
@@ -119,18 +106,18 @@ function NewClientDialog({ onClose }: { onClose: () => void }) {
 export function SignInAppsPage() {
   const { t } = useTranslation()
   const qc = useQueryClient()
-  const platform = useIsPlatformAdmin()
+  const superAdmin = useIsSuperAdmin()
   const [adding, setAdding] = useState(false)
   const list = useQuery({
     queryKey: ['oidc-clients'],
     queryFn: () => api.get<{ data: Client[]; enabled: boolean; issuer: string | null }>('/admin/oidc/clients'),
-    enabled: platform,
+    enabled: superAdmin,
   })
   const remove = useMutation({
     mutationFn: (c: Client) => api.delete(`/admin/oidc/clients/${c.id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['oidc-clients'] }),
   })
-  if (!platform) return <EmptyState icon={AppWindow} title={t('tenants.platform_only')} />
+  if (!superAdmin) return <EmptyState icon={AppWindow} title={t('common.super_admin_only')} />
   if (list.isLoading) return <Skeleton className="h-64" />
   const clients = list.data?.data ?? []
   const error = list.error ?? remove.error
@@ -161,7 +148,6 @@ export function SignInAppsPage() {
                   {c.name}
                   <Badge>{c.confidential ? t('sign_in_apps.kind_confidential') : t('sign_in_apps.kind_public')}</Badge>
                   {c.trusted && <Badge>{t('sign_in_apps.kind_trusted')}</Badge>}
-                  {c.tenant && <Badge className="font-mono" dir="ltr">{c.tenant}</Badge>}
                 </div>
                 <div dir="ltr" className="mt-1 font-mono text-xs text-muted-foreground">{c.client_id}</div>
                 <ul dir="ltr" className="mt-1 text-xs text-muted-foreground">{c.redirect_uris.map((u) => <li key={u} className="truncate font-mono">{u}</li>)}</ul>

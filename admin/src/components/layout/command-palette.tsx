@@ -1,6 +1,6 @@
 // Ctrl+K (⌘K): jump to a module or collection, or find an item across the
 // collections the admin can read. Item search is the ordinary list endpoint
-// with `search`, so policies and tenancy apply as everywhere else; a
+// with `search`, so policies apply as everywhere else; a
 // collection the admin cannot read just gives no results.
 import { useQueries } from '@tanstack/react-query'
 import { CornerDownLeft, FileText, Search } from 'lucide-react'
@@ -10,13 +10,11 @@ import { useNavigate } from 'react-router'
 
 import { moduleIcon, modulePath } from '@/features/extensions/module-page'
 import { extensionLabel, extensionRef, extensionsOfKind, useExtensions } from '@/features/extensions/use-extensions'
-import { useIsPlatformAdmin, useTenants } from '@/features/tenants/use-tenants'
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { collectionLabel, displayRow, useCollections } from '@/lib/schema'
 import type { Collection, ListResponse, Row } from '@/lib/types'
-import { useServerInfo } from '@/lib/server-info'
-import { useAuth } from '@/providers/auth'
+import { useIsSuperAdmin } from '@/providers/auth'
 
 import { moduleLabelKey } from './module-nav'
 import { mayOpen, MODULES } from './modules'
@@ -76,10 +74,7 @@ function Palette({ onClose }: { onClose: () => void }) {
   const [active, setActive] = useState(0)
   const query = useDebounced(text.trim(), 250)
   const { data: collections = [] } = useCollections()
-  const platform = useIsPlatformAdmin()
-  const { admin } = useAuth()
-  const tenants = useTenants()
-  const perSchema = useServerInfo().data?.tenancy === 'schema_per_tenant'
+  const superAdmin = useIsSuperAdmin()
   const { data: extensions } = useExtensions()
 
   useEffect(() => {
@@ -90,7 +85,7 @@ function Palette({ onClose }: { onClose: () => void }) {
   const visible = collections.filter((c) => !c.meta?.hidden)
   const go: Entry[] = useMemo(() => {
     const q = norm(text.trim())
-    const modules = MODULES.filter((m) => (m.id !== 'tenants' || tenants.data?.shared) && mayOpen(m.audience, { platform, superAdmin: !!admin?.super_admin, perSchema })).map<Entry>((m) => ({
+    const modules = MODULES.filter((m) => mayOpen(m.audience, superAdmin)).map<Entry>((m) => ({
       key: `m:${m.id}`, label: t(moduleLabelKey(m.id)), icon: m.icon, to: m.to,
     }))
     // Modules from plugins sit with the built-in ones.
@@ -100,7 +95,7 @@ function Palette({ onClose }: { onClose: () => void }) {
     const cols = visible.map<Entry>((c) => ({ key: `c:${c.name}`, label: collectionLabel(c, locale), hint: c.name, icon: FileText, to: `/content/${c.name}` }))
     const all = [...modules, ...plugged, ...cols]
     return (q ? all.filter((e) => norm(e.label).includes(q) || (e.hint && norm(e.hint).includes(q))) : all).slice(0, q ? 8 : 6)
-  }, [text, visible, locale, platform, perSchema, tenants.data, extensions, t])
+  }, [text, visible, locale, superAdmin, extensions, t])
 
   // Items: the first collections in the list, searched in parallel.
   const searched: Collection[] = query.length >= 2 ? visible.filter((c) => !c.meta?.singleton).slice(0, SEARCHED) : []

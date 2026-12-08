@@ -5,8 +5,7 @@
 //! channels by pattern (`ChannelGrant`): `read` lets a connection join (hear
 //! broadcasts and see who is present), `publish` lets it broadcast and share a
 //! presence state. Patterns are deny by default: a channel no grant matches
-//! cannot be joined. Channels never cross tenants (the server keys every
-//! channel by the connection's tenant).
+//! cannot be joined.
 //!
 //! Pattern segments are literal names, `{user}` (the connection's own user
 //! id, so `inbox.{user}` is private to each user) or a final `*` (one or more
@@ -182,13 +181,10 @@ pub fn allowed(full: bool, grants: &[ChannelGrant], name: &str, user: Option<i64
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ClientMessage {
-    /// First message: the bearer token (none = public role on app sockets)
-    /// and, where the tenant comes from a header, the tenant slug.
+    /// First message: the bearer token (none = public role on app sockets).
     Auth {
         #[serde(default)]
         access_token: Option<String>,
-        #[serde(default)]
-        tenant: Option<String>,
     },
     Ping {},
     /// Item changes of `collection` (every event the connection may hear when
@@ -245,21 +241,12 @@ pub fn parse(raw: &str) -> CoreResult<ClientMessage> {
     let msg: ClientMessage = serde_json::from_str(raw)
         .map_err(|e| CoreError::InvalidConfig(format!("unreadable message: {e}")))?;
     match &msg {
-        ClientMessage::Auth {
-            access_token,
-            tenant,
-        } => {
+        ClientMessage::Auth { access_token } => {
             if access_token
                 .as_ref()
                 .is_some_and(|t| t.is_empty() || t.len() > 4096)
             {
                 return Err(CoreError::InvalidConfig("invalid access_token".into()));
-            }
-            if tenant
-                .as_ref()
-                .is_some_and(|t| t.is_empty() || t.len() > 100)
-            {
-                return Err(CoreError::InvalidConfig("invalid tenant".into()));
             }
         }
         ClientMessage::Subscribe {
@@ -408,7 +395,6 @@ mod tests {
             parse(r#"{"type":"auth","access_token":"t"}"#).unwrap(),
             ClientMessage::Auth {
                 access_token: Some("t".into()),
-                tenant: None
             }
         );
         assert!(parse(r#"{"type":"auth","access_token":""}"#).is_err());

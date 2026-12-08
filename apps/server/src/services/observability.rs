@@ -66,7 +66,6 @@ struct LogRow {
     status: i16,
     duration_ms: i32,
     actor: String,
-    tenant_id: Option<i64>,
     ip: String,
     request_id: Option<String>,
 }
@@ -95,7 +94,6 @@ pub async fn observe(request: Request, next: Next) -> Response {
             status: status as i16,
             duration_ms: elapsed.as_millis().min(i32::MAX as u128) as i32,
             actor,
-            tenant_id: super::tenancy::current_tenant().or_else(super::tenancy::requested),
             ip,
             request_id,
         });
@@ -136,15 +134,14 @@ async fn write(rows: &[LogRow]) -> laravel::Result<()> {
     let pool = engine::shared()?.pool();
     let col = |f: fn(&LogRow) -> String| rows.iter().map(f).collect::<Vec<_>>();
     sqlx::query(
-        "INSERT INTO majan_request_logs (method, route, status, duration_ms, actor, tenant_id, ip, request_id)
-         SELECT * FROM UNNEST($1::text[], $2::text[], $3::smallint[], $4::int[], $5::text[], $6::bigint[], $7::text[], $8::text[])",
+        "INSERT INTO majan_request_logs (method, route, status, duration_ms, actor, ip, request_id)
+         SELECT * FROM UNNEST($1::text[], $2::text[], $3::smallint[], $4::int[], $5::text[], $6::text[], $7::text[])",
     )
     .bind(col(|r| r.method.clone()))
     .bind(col(|r| r.route.clone()))
     .bind(rows.iter().map(|r| r.status).collect::<Vec<_>>())
     .bind(rows.iter().map(|r| r.duration_ms).collect::<Vec<_>>())
     .bind(col(|r| r.actor.clone()))
-    .bind(rows.iter().map(|r| r.tenant_id).collect::<Vec<_>>())
     .bind(col(|r| r.ip.clone()))
     .bind(rows.iter().map(|r| r.request_id.clone()).collect::<Vec<_>>())
     .execute(pool)

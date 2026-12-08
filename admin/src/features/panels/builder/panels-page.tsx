@@ -11,10 +11,10 @@ import { Dialog } from '@/components/ui/dialog'
 import { FormRow, Input, Textarea } from '@/components/ui/input'
 import { Badge, EmptyState, ErrorNote, PageHeader, Skeleton } from '@/components/ui/misc'
 import { Tabs } from '@/components/ui/tabs'
-import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { api, ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { useCollections } from '@/lib/schema'
+import { useIsSuperAdmin } from '@/providers/auth'
 
 import { emptyPanel, type NavGroup, type PanelDef, pick } from '../types'
 import { Grip, Group, IconInput, LabelsInput, move, RemoveButton, RolesInput, TargetInput, useDragList } from './controls'
@@ -29,7 +29,7 @@ const message = (e: unknown) => (e instanceof ApiError ? e.message : e instanceo
 export function PanelsPage() {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? 'ar'
-  const platform = useIsPlatformAdmin()
+  const superAdmin = useIsSuperAdmin()
   const navigate = useNavigate()
   const qc = useQueryClient()
   const [creating, setCreating] = useState(false)
@@ -38,7 +38,7 @@ export function PanelsPage() {
   const list = useQuery({
     queryKey: ['admin-panels'],
     queryFn: () => api.get<{ data: Summary[] }>('/admin/panels').then((r) => r.data),
-    enabled: platform,
+    enabled: superAdmin,
   })
   const create = useMutation({
     mutationFn: () => api.put(`/admin/panels/${key}`, { panel: { ...emptyPanel(), title }, version: null }),
@@ -52,7 +52,7 @@ export function PanelsPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-panels'] }),
   })
 
-  if (!platform) return <EmptyState icon={LayoutPanelLeft} title={t('panels.platform_only')} />
+  if (!superAdmin) return <EmptyState icon={LayoutPanelLeft} title={t('panels.platform_only')} />
   const open = () => {
     setKey(freshKey('app', (list.data ?? []).map((p) => p.key)))
     setTitle({ ar: 'لوحة التطبيق', en: 'App panel' })
@@ -109,7 +109,7 @@ export function PanelEditorPage() {
   const { key = '' } = useParams()
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? 'ar'
-  const platform = useIsPlatformAdmin()
+  const superAdmin = useIsSuperAdmin()
   const qc = useQueryClient()
   const collections = useCollections()
   const [tab, setTab] = useState<Tab>('general')
@@ -119,7 +119,7 @@ export function PanelEditorPage() {
   const stored = useQuery({
     queryKey: ['admin-panel', key],
     queryFn: () => api.get<{ data: { key: string; version: number; panel: PanelDef } }>(`/admin/panels/${key}`).then((r) => r.data),
-    enabled: platform,
+    enabled: superAdmin,
   })
   useEffect(() => {
     if (stored.data && !dirty) {
@@ -145,7 +145,7 @@ export function PanelEditorPage() {
     },
   })
 
-  if (!platform) return <EmptyState icon={LayoutPanelLeft} title={t('panels.platform_only')} />
+  if (!superAdmin) return <EmptyState icon={LayoutPanelLeft} title={t('panels.platform_only')} />
   if (stored.error) return <ErrorNote>{message(stored.error)}</ErrorNote>
   if (!def || !collections.data) return <Skeleton className="h-96" />
   const update = (next: PanelDef) => {

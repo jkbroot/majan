@@ -362,14 +362,11 @@ function Canvas(p: CanvasProps) {
 }
 
 /** Operation palette: drag onto the canvas, or click to add after the selected step. */
-/** Steps that spend the platform's own mail, SMS, WhatsApp and AI accounts. */
-export const PLATFORM_ONLY_OPS: OpType[] = ['send_email', 'send_sms', 'send_whatsapp', 'ai']
-
-export function Palette({ onAdd, onCollapse, hide = [] }: { onAdd: (op: OpType) => void; onCollapse: () => void; hide?: OpType[] }) {
+export function Palette({ onAdd, onCollapse }: { onAdd: (op: OpType) => void; onCollapse: () => void }) {
   const { t } = useTranslation()
   const [q, setQ] = useState('')
   const s = q.trim().toLowerCase()
-  const match = (o: OpType) => !hide.includes(o) && (!s || o.includes(s) || t(`flows.ops.${o}`).toLowerCase().includes(s))
+  const match = (o: OpType) => !s || o.includes(s) || t(`flows.ops.${o}`).toLowerCase().includes(s)
   return (
     <aside className="flex w-60 shrink-0 flex-col border-e bg-sidebar">
       <div className="flex items-center gap-1 p-2">

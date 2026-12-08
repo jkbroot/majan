@@ -2,7 +2,7 @@
 // (OAuth 2.1, `services::mcp_oauth`). The server parked the request; this
 // page only sends the decision.
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { Building2, Eye, Laptop, PencilLine, PlugZap } from 'lucide-react'
+import { Eye, Laptop, PencilLine, PlugZap } from 'lucide-react'
 import { useState } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
@@ -23,8 +23,6 @@ interface ConsentInfo {
   redirect_uri: string
   loopback: boolean
   write: boolean
-  /** Shared installs: the tenant an approval binds to, or the platform. */
-  binding: { tenant: { id: number; slug: string; name: string } | null; per_schema: boolean } | null
 }
 
 export function ConnectPage() {
@@ -84,13 +82,6 @@ export function ConnectPage() {
               <div className="flex gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
                 <Laptop className="mt-0.5 size-4 shrink-0" />
                 <span>{t('mcp_connect.loopback')}</span>
-              </div>
-            )}
-
-            {c.binding && (
-              <div className={c.binding.tenant || !c.binding.per_schema ? 'flex gap-2 rounded-lg border p-3 text-sm' : 'flex gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm'}>
-                <Building2 className="mt-0.5 size-4 shrink-0" />
-                <span>{c.binding.tenant ? t('mcp_connect.bound_tenant', { name: c.binding.tenant.name }) : c.binding.per_schema ? t('mcp_connect.bound_platform_schema') : t('mcp_connect.bound_platform')}</span>
               </div>
             )}
 

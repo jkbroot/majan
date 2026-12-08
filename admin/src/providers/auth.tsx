@@ -81,3 +81,8 @@ export function useAuth() {
   if (!ctx) throw new Error('useAuth must be used inside AuthProvider')
   return ctx
 }
+
+/** Super admins manage the backend itself: model, flows, access, settings. */
+export function useIsSuperAdmin(): boolean {
+  return Boolean(useAuth().admin?.super_admin)
+}

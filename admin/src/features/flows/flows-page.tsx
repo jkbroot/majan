@@ -154,7 +154,7 @@ export function NewWebhookDialog({ onClose }: { onClose: () => void }) {
         nodes: {
           send: {
             op: 'request', method: 'POST', url, headers: {}, sign: true,
-            body: { event: '{{ $trigger.event }}', collection: '{{ $trigger.collection }}', key: '{{ $trigger.key }}', tenant: '{{ $trigger.tenant }}', data: '{{ $trigger.payload }}' },
+            body: { event: '{{ $trigger.event }}', collection: '{{ $trigger.collection }}', key: '{{ $trigger.key }}', data: '{{ $trigger.payload }}' },
             retry: { attempts: 5, backoff_ms: 5000 },
             next: {},
           },

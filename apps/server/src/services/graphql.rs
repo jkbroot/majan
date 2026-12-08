@@ -4,9 +4,8 @@
 //! (`majan_core::graphql::plan`), so introspection shows only what they can
 //! read. Each root field is one `DataService` call: the selection set becomes
 //! `ReadQuery.fields`, and nested fields read from the returned JSON. Policies,
-//! row filters, relation depth, tenant scope, flows, audit and realtime all
-//! apply exactly as in the REST API. Execution stays in the request task, so
-//! the tenant scope (a task-local) is visible to every resolver.
+//! row filters, relation depth, flows, audit and realtime all apply exactly
+//! as in the REST API.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

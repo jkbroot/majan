@@ -36,7 +36,7 @@ pub async fn save(
     Params(key): Params<String>,
     request: Request,
 ) -> laravel::Result<Json<Value>> {
-    // Dashboards are shared by every tenant, so only the platform edits them.
+    // Only super admins edit dashboards.
     crate::http::handlers::access::require_platform(&admin)?;
     majan_core::ident::Ident::parse(&key).map_err(error::core)?;
     let raw: Value = request.json()?;

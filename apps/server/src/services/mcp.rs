@@ -1,6 +1,6 @@
 //! Use-case: the MCP server. Protocol and tool rules live in `majan_core::mcp`;
 //! every tool call runs through `DataService` with the API key's policy, like
-//! REST and GraphQL (deny by default, row filters, tenant scope, flows, audit).
+//! REST and GraphQL (deny by default, row filters, flows, audit).
 
 use std::collections::BTreeMap;
 

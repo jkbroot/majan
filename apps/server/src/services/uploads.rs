@@ -19,7 +19,6 @@ use super::files;
 pub struct Upload {
     pub id: String,
     pub owner: String,
-    pub tenant_id: Option<i64>,
     pub folder: String,
     pub name: String,
     pub length: i64,
@@ -27,7 +26,7 @@ pub struct Upload {
     pub file_id: Option<i64>,
 }
 
-const COLUMNS: &str = "id, owner, tenant_id, folder, name, length, received, file_id";
+const COLUMNS: &str = "id, owner, folder, name, length, received, file_id";
 
 fn db(e: sqlx::Error) -> laravel::Error {
     laravel::Error::msg(e.to_string())
@@ -108,7 +107,6 @@ pub async fn create(
     }
     purge_expired(engine).await;
 
-    let tenant = super::tenancy::stamp();
     // Unfinished uploads per account: how many, and how many bytes they may
     // still claim. Checked and inserted under a per-account lock, so parallel
     // requests cannot all pass the check.
@@ -144,12 +142,11 @@ pub async fn create(
         .await
         .map_err(io)?;
     let inserted = sqlx::query(
-        "INSERT INTO majan_uploads (id, owner, tenant_id, folder, name, length, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(hours => $7::int))",
+        "INSERT INTO majan_uploads (id, owner, folder, name, length, expires_at)
+         VALUES ($1, $2, $3, $4, $5, now() + make_interval(hours => $6::int))",
     )
     .bind(&id)
     .bind(owner)
-    .bind(tenant)
     .bind(&folder)
     .bind(&name)
     .bind(length as i64)
@@ -167,18 +164,17 @@ pub async fn create(
     Ok(id)
 }
 
-/// The caller's upload: same owner and tenant, not expired.
+/// The caller's upload: same owner, not expired.
 pub async fn find(engine: &Engine, id: &str, owner: &str) -> laravel::Result<Option<Upload>> {
     if !valid_id(id) {
         return Ok(None);
     }
     sqlx::query_as::<_, Upload>(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM majan_uploads
-         WHERE id = $1 AND owner = $2 AND tenant_id IS NOT DISTINCT FROM $3 AND expires_at > now()"
+         WHERE id = $1 AND owner = $2 AND expires_at > now()"
     )))
     .bind(id)
     .bind(owner)
-    .bind(super::tenancy::stamp())
     .fetch_optional(engine.pool())
     .await
     .map_err(db)
@@ -264,7 +260,7 @@ pub async fn append(engine: &Engine, up: &Upload, offset: u64, body: axum::body:
         return Ok(Appended::Partial(now));
     }
 
-    match files::store_local(engine, &path, &up.name, &up.folder, &up.owner, up.tenant_id).await {
+    match files::store_local(engine, &path, &up.name, &up.folder, &up.owner).await {
         Ok(row) => {
             sqlx::query("UPDATE majan_uploads SET file_id = $2 WHERE id = $1")
                 .bind(&up.id)
@@ -304,7 +300,7 @@ async fn remove(engine: &Engine, id: &str) {
 }
 
 /// Drops expired uploads and scratch files that lost their row (a deleted
-/// tenant, a crash between steps). Best effort.
+/// account, a crash between steps). Best effort.
 pub async fn purge_expired(engine: &Engine) {
     let gone: Vec<String> = sqlx::query_scalar("DELETE FROM majan_uploads WHERE expires_at < now() RETURNING id")
         .fetch_all(engine.pool())

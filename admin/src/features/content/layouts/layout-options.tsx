@@ -1,5 +1,5 @@
 // Picking a layout and its fields. Readers keep their pick in this browser;
-// platform admins can also make it the collection's default for everyone.
+// super admins can also make it the collection's default for everyone.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CalendarDays, Columns3, LayoutGrid, type LucideIcon, Map as MapIcon, Puzzle, Table2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -10,11 +10,11 @@ import { ErrorNote } from '@/components/ui/misc'
 import { Sheet } from '@/components/ui/sheet'
 import { extensionLabel, extensionRef, extensionsOfKind, findExtension, useExtensions } from '@/features/extensions/use-extensions'
 import { JsonField } from '@/features/flows/json-field'
-import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { api, ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { fieldLabel } from '@/lib/schema'
 import type { Collection, Field } from '@/lib/types'
+import { useIsSuperAdmin } from '@/providers/auth'
 
 import { dateFields, fileFields, geoFields, groupFields, type Layout, LAYOUT_TYPES, type LayoutType, MAX_COLUMNS, shownFields, suggest } from './layout'
 
@@ -97,7 +97,7 @@ export function LayoutOptions({ open, onClose, collection: c, layout, custom, on
 }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
-  const platform = useIsPlatformAdmin()
+  const superAdmin = useIsSuperAdmin()
   const { data: extensions } = useExtensions()
   const shown = shownFields(c)
   const ext = layout.type === 'extension' ? findExtension(extensions, layout.extension, 'layout') : undefined
@@ -119,7 +119,7 @@ export function LayoutOptions({ open, onClose, collection: c, layout, custom, on
       footer={
         <div className="flex w-full flex-wrap gap-2">
           {custom && <Button variant="outline" onClick={onReset}>{t('layouts.use_default')}</Button>}
-          {platform && (
+          {superAdmin && (
             <Button className="ms-auto" disabled={isDefault || save.isPending} onClick={() => save.mutate()}>{t('layouts.save_default')}</Button>
           )}
         </div>
@@ -127,7 +127,7 @@ export function LayoutOptions({ open, onClose, collection: c, layout, custom, on
     >
       <div className="space-y-4">
         {save.error && <ErrorNote>{save.error instanceof ApiError ? save.error.message : String(save.error)}</ErrorNote>}
-        <p className="text-xs text-muted-foreground">{platform ? t('layouts.hint_platform') : t('layouts.hint')}</p>
+        <p className="text-xs text-muted-foreground">{superAdmin ? t('layouts.hint_platform') : t('layouts.hint')}</p>
 
         {layout.type === 'table' && (
           <FormRow label={t('layouts.columns')} hint={t('layouts.columns_hint', { max: MAX_COLUMNS })}>

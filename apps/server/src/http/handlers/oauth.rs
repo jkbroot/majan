@@ -9,7 +9,7 @@ use laravel::prelude::*;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use crate::services::{oauth, tenancy};
+use crate::services::oauth;
 
 pub async fn providers() -> laravel::Result<Json<Value>> {
     let list: Vec<Value> = oauth::providers()?
@@ -31,8 +31,7 @@ struct StartInput {
 pub async fn start(Params(provider): Params<String>, request: Request) -> laravel::Result<Json<Value>> {
     let raw: Value = request.json()?;
     let input: StartInput = serde_json::from_value(raw).map_err(|e| laravel::abort_with(422, e.to_string()))?;
-    let tenant = tenancy::app_tenant()?;
-    let url = oauth::start(&provider, &input.redirect_uri, &input.code_challenge, input.state.as_deref(), tenant).await?;
+    let url = oauth::start(&provider, &input.redirect_uri, &input.code_challenge, input.state.as_deref()).await?;
     Ok(Json(json!({ "data": { "url": url } })))
 }
 
@@ -62,6 +61,6 @@ struct ExchangeInput {
 pub async fn exchange(request: Request) -> laravel::Result<Json<Value>> {
     let raw: Value = request.json()?;
     let input: ExchangeInput = serde_json::from_value(raw).map_err(|e| laravel::abort_with(422, e.to_string()))?;
-    let user = oauth::exchange(&input.code, &input.code_verifier, tenancy::app_tenant()?).await?;
+    let user = oauth::exchange(&input.code, &input.code_verifier).await?;
     super::app_auth::issue_for(&user, &request).await
 }

@@ -1,7 +1,7 @@
 //! Off-server copies of database backups: which disk may hold them, how
 //! their objects are named, and which old copies are removed.
 //!
-//! A dump holds every row of every tenant, password hashes included, so it
+//! A dump holds every row, password hashes included, so it
 //! may only go to a private disk. The disk is named, never described: its
 //! endpoint and credentials stay in the install profile and the environment.
 

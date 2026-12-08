@@ -90,9 +90,6 @@ impl DataService<'_> {
             );
         }
         let ctx = self.context().await?;
-        if ctx.tenancy && super::super::tenancy::scope() == Some(super::super::tenancy::Scope::Platform) {
-            return Err(laravel::abort_with(422, "choose a tenant to create items (X-Tenant)"));
-        }
         let scope = self.scope(&ctx, name, Action::Create).map_err(error::core)?;
         for (i, p) in payloads.iter_mut().enumerate() {
             Self::workflow_create(&ctx, name, p).map_err(|e| at(i, e))?;
@@ -116,8 +113,7 @@ impl DataService<'_> {
             self.audit("create", name, Some(*id), Some(Self::masked(&ctx, name, p)))
                 .await;
             let after = self.snapshot(&ctx, name, *id).await;
-            let tenant = self.revision_tenant(&ctx, name, *id).await;
-            self.revise(&ctx, name, *id, "create", tenant, None, after, None).await;
+            self.revise(&ctx, name, *id, "create", None, after, None).await;
             super::super::flows::after_write(
                 self.engine,
                 &self.principal,
@@ -210,7 +206,6 @@ impl DataService<'_> {
         let mut compiled = Vec::with_capacity(keys.len());
         let mut before = Vec::with_capacity(keys.len());
         for (id, p) in keys.iter().zip(&payloads) {
-            let tenant = self.revision_tenant(&ctx, name, *id).await;
             self.may_update(&ctx, name, *id, &scope, p)
                 .await
                 .map_err(|e| at_key(*id, e))?;
@@ -226,15 +221,15 @@ impl DataService<'_> {
                 .await
                 .map_err(|e| at_key(*id, e))?;
             compiled.push(self.compile(&ctx, name, |c| c.update(*id, p, &guarded))?);
-            before.push((tenant, row));
+            before.push(row);
         }
         let steps: Vec<BatchStep<'_>> = compiled.iter().map(BatchStep::Rows).collect();
         self.run_batch(&steps, Some(&keys)).await?;
-        for ((id, p), (tenant, row)) in keys.iter().zip(&payloads).zip(before) {
+        for ((id, p), row) in keys.iter().zip(&payloads).zip(before) {
             self.audit("update", name, Some(*id), Some(Self::masked(&ctx, name, p)))
                 .await;
             let after = self.snapshot(&ctx, name, *id).await;
-            self.revise(&ctx, name, *id, "update", tenant, row, after, None).await;
+            self.revise(&ctx, name, *id, "update", row, after, None).await;
             super::super::flows::after_write(
                 self.engine,
                 &self.principal,
@@ -272,21 +267,20 @@ impl DataService<'_> {
         let mut before = Vec::with_capacity(keys.len());
         for id in &keys {
             compiled.push(self.compile(&ctx, name, |c| c.delete(*id, &scope))?);
-            let tenant = self.revision_tenant(&ctx, name, *id).await;
-            before.push((tenant, self.snapshot(&ctx, name, *id).await));
+            before.push(self.snapshot(&ctx, name, *id).await);
         }
         let steps: Vec<BatchStep<'_>> = compiled.iter().map(BatchStep::Count).collect();
         self.run_batch(&steps, Some(&keys)).await?;
-        for (id, (tenant, row)) in keys.iter().zip(before) {
+        for (id, row) in keys.iter().zip(before) {
             self.audit("delete", name, Some(*id), None).await;
-            self.revise(&ctx, name, *id, "delete", tenant, row, None, None).await;
-            if let Err(e) = super::super::versions::delete_item(self.engine, tenant, name, *id).await {
+            self.revise(&ctx, name, *id, "delete", row, None, None).await;
+            if let Err(e) = super::super::versions::delete_item(self.engine, name, *id).await {
                 tracing::error!(error = %e, "version cleanup failed");
             }
-            if let Err(e) = super::super::comments::delete_item(self.engine, tenant, name, *id).await {
+            if let Err(e) = super::super::comments::delete_item(self.engine, name, *id).await {
                 tracing::error!(error = %e, "comment cleanup failed");
             }
-            if let Err(e) = super::super::shares::delete_item(self.engine, tenant, name, *id).await {
+            if let Err(e) = super::super::shares::delete_item(self.engine, name, *id).await {
                 tracing::error!(error = %e, "share cleanup failed");
             }
             super::super::flows::after_write(

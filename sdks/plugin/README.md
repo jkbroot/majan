@@ -30,7 +30,7 @@ npx majan-plugin run vat '{"amount": 100}'               # runs locally like the
 MAJAN_TOKEN=... npx majan-plugin install --url https://cms.example.com
 ```
 
-Or upload `plugin.json` on the panel's **Plugins** page. Installing needs a platform super admin.
+Or upload `plugin.json` on the panel's **Plugins** page. Installing needs a super admin.
 
 ## Using a plugin
 
@@ -84,7 +84,7 @@ export default definePlugin({
 - Each entry takes `source` (text) or `file` (a path); `majan-plugin build` reads `file` relative to the plugin file and inlines it as `source`. In code, `buildManifest(def, { root })` does the same.
 - A source is a **classic script** (no `import`/`export`) that runs in a sandboxed frame after the runtime: no cookies, storage or panel token, and no `fetch`, XHR or WebSocket (not "no network": a frame can still navigate itself, and WebRTC and DNS prefetch get past `connect-src`). The frame source is public, so it must hold no secrets. Its only way out is `window.majan`: `ready`, `context`, `on('value' | 'theme')`, `setValue`, `request(method, path, {query, body})`, `navigate`, `notify`, `resize`. Style it with `--majan-bg`, `--majan-fg`, `--majan-muted`, `--majan-border`, `--majan-primary`.
 - `request` reaches exact routes only (`{id}` is digits): `GET /admin/items/{c}`, `/admin/items/{c}/aggregate`, `/admin/items/{c}/{id}`, `/admin/items/{c}/{id}/workflow` and `/admin/collections/{c}` for collections in `access.read` or `access.write`; `POST /admin/items/{c}` and `/admin/items/{c}/reorder`, `PATCH`/`DELETE /admin/items/{c}` and `/admin/items/{c}/{id}` for collections in `access.write`. `"*"` means user collections; `majan_*` names are refused. Query keys are those of the list and aggregate endpoints, with no dots and filters on the collection's own fields; writes take no query. Encrypted fields never reach extension code. Anything else is 403. Requests run as the signed-in admin, so their policies still apply. Limits: 50 messages a second per frame; 8 requests in flight and 120 a minute per plugin.
-- Reference a field interface as `meta.interface = "ext:<plugin>.<name>"`, a layout as the collection's default `meta.layout = {"type": "extension", "extension": "<plugin>.<name>", "options": {}}` (set by platform admins; saved views cannot use extension layouts).
+- Reference a field interface as `meta.interface = "ext:<plugin>.<name>"`, a layout as the collection's default `meta.layout = {"type": "extension", "extension": "<plugin>.<name>", "options": {}}` (set by super admins; saved views cannot use extension layouts).
 - Types for extension sources: `/// <reference types="@majan/plugin-sdk/panel" />`.
 - Checked at build time: entry names `^[a-z][a-z0-9_]{0,39}$`; at most 20 entries per kind and at least one overall; labels with 1-20 locales (codes of letters, digits and `-`, at most 10) of at most 80 characters; interface `types` from the scalar field types without `encrypted` (`PANEL_FIELD_TYPES`); module `icon` a lucide name `^[a-z0-9-]{1,40}$`; at most 50 `access` entries each, no `majan_*`; sources compile as classic scripts; 1 MiB of panel source per plugin.
 

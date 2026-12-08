@@ -6,7 +6,6 @@ use majan_core::ports::SchemaRepository;
 use majan_core::snapshot::{self, Diff, Snapshot};
 
 use super::engine::{EditError, Engine};
-use super::profile;
 use crate::http::error;
 
 /// The catalog as `Engine::edit` sees it, with the built-in files collection.
@@ -35,15 +34,7 @@ pub async fn take(engine: &Engine) -> laravel::Result<Snapshot> {
 
 /// What applying the snapshot would change, without changing anything.
 pub async fn diff(engine: &Engine, target: &Snapshot, allow_delete: bool) -> laravel::Result<Diff> {
-    let tenant_column = profile::load()?.is_multi_tenant();
-    snapshot::diff(
-        &engine.dialect,
-        &catalog(engine).await?,
-        target,
-        tenant_column,
-        allow_delete,
-    )
-    .map_err(error::core)
+    snapshot::diff(&engine.dialect, &catalog(engine).await?, target, allow_delete).map_err(error::core)
 }
 
 /// Why an apply did not happen.
@@ -64,7 +55,6 @@ pub async fn apply(
     allow_delete: bool,
     expected: Option<&str>,
 ) -> Result<Diff, ApplyError> {
-    let tenant_column = profile::load().map_err(ApplyError::Failed)?.is_multi_tenant();
     let mut outcome: Option<Result<Diff, ApplyError>> = None;
     let result = engine
         .edit(|cat| {
@@ -73,7 +63,7 @@ pub async fn apply(
                 outcome = Some(Err(ApplyError::Changed { hash }));
                 return Ok(SchemaPlan::default());
             }
-            let mut d = snapshot::diff(&engine.dialect, cat, target, tenant_column, allow_delete)?;
+            let mut d = snapshot::diff(&engine.dialect, cat, target, allow_delete)?;
             if !d.conflicts.is_empty() {
                 outcome = Some(Err(ApplyError::Conflicts(Box::new(d))));
                 return Ok(SchemaPlan::default());

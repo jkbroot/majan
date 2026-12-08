@@ -8,13 +8,12 @@ use laravel::prelude::*;
 
 use crate::http::guards::{AdminTokens, AppTokens};
 use crate::http::handlers::{
-    access, activity, admin_auth, app_auth, assets, assistant, bookmarks, branches, collections, email_auth, endpoints, files,
+    access, admin_auth, app_auth, assets, assistant, bookmarks, branches, collections, email_auth, endpoints, files,
     flows, graphql, insights, items, logs, marketplace, mcp, mcp_oauth, notifications, oauth, oidc, panel_extensions, panels,
-    passkeys, plugins, realtime, schema, settings, system, tenants, transfer, translations, uploads, users, ws,
+    passkeys, plugins, realtime, schema, settings, system, transfer, translations, uploads, users, ws,
 };
 
-/// Probes and metrics, outside the API group: no throttle, tenant resolution
-/// or request log. The trusted-hosts check still applies.
+/// Probes and metrics, outside the API group: no throttle or request log. The trusted-hosts check still applies.
 pub fn root(route: &mut Router) {
     route.get("/health", system::health);
     route.get("/ready", system::ready);
@@ -25,8 +24,6 @@ pub fn root(route: &mut Router) {
     route.get("/.well-known/oauth-authorization-server", mcp_oauth::server_metadata);
     // OpenID Connect discovery (404 while the provider is off).
     route.get("/.well-known/openid-configuration", oidc::discovery);
-    // Caddy's on-demand TLS check for tenant domains (not proxied publicly).
-    route.get(crate::http::middleware::TLS_ASK_PATH, tenants::tls_ask);
 }
 
 /// Body limit of a plugin manifest upload.
@@ -107,15 +104,6 @@ pub fn routes(route: &mut Router) {
         route
             .get("/admin/realtime", realtime::admin)
             .middleware(Throttle::per_minute(30).bucket("realtime"));
-        route.get("/admin/tenants", tenants::index);
-        route.post("/admin/tenants", tenants::store);
-        route.patch("/admin/tenants/{id}", tenants::update);
-        route.post("/admin/tenants/{id}/adopt", tenants::adopt);
-        route.put("/admin/tenants/{id}/branding", tenants::branding);
-        route.put("/admin/tenants/{id}/domain", tenants::domain);
-        route.post("/admin/tenants/{id}/logo", tenants::logo_store);
-        route.delete("/admin/tenants/{id}/logo", tenants::logo_destroy);
-        route.get("/admin/branding", tenants::current);
         route.get("/admin/notifications", notifications::index);
         route.post("/admin/notifications/read", notifications::read);
         route.get("/admin/flows", flows::index);
@@ -164,7 +152,6 @@ pub fn routes(route: &mut Router) {
         route.put("/admin/access/roles", access::save_role);
         route.delete("/admin/access/roles/{scope}/{name}", access::delete_role);
         route.get("/admin/users/roles", users::roles);
-        route.get("/admin/activity", activity::index);
         route.get("/admin/users/{kind}", users::index);
         route.post("/admin/users/{kind}", users::store);
         route.patch("/admin/users/{kind}/{id}", users::update);
@@ -321,10 +308,6 @@ pub fn routes(route: &mut Router) {
     route
         .get("/preview", items::preview_show)
         .middleware(Throttle::per_minute(240).bucket("preview"));
-    // Tenant logos for the sign-in page.
-    route
-        .get("/branding/logo/{key}", tenants::logo_show)
-        .middleware(Throttle::per_minute(600).bucket("branding"));
     // Panel extension frames: public (an iframe sends no token), sandboxed by their CSP.
     route
         .get("/extensions/{plugin}/{kind}/{name}", panel_extensions::frame)
@@ -339,9 +322,6 @@ pub fn routes(route: &mut Router) {
         .middleware(Throttle::per_minute(1200).bucket("custom-endpoints"));
     route
         .post("/flows/hooks/{key}", flows::webhook)
-        .middleware(Throttle::per_minute(120).bucket("webhooks"));
-    route
-        .post("/flows/hooks/{tenant}/{key}", flows::tenant_webhook)
         .middleware(Throttle::per_minute(120).bucket("webhooks"));
     // Email sign-up and sign-in; each address also has its own limit.
     route

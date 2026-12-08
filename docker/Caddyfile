@@ -6,11 +6,6 @@
 # and renews a certificate itself (publish ports 80 and 443 and keep /data).
 {
 	admin off
-	# Certificates for tenant custom domains are issued on first visit, but
-	# only for domains the server confirms belong to an active tenant.
-	on_demand_tls {
-		ask http://{$MAJAN_UPSTREAM_HOST:server}:{$MAJAN_UPSTREAM_PORT:8000}/internal/tls-ask
-	}
 	# No trusted_proxies: Caddy drops a client's X-Forwarded-For and sends
 	# the caller's address. Behind a load balancer of your own, add
 	# `servers { trusted_proxies static <its addresses> }` here.
@@ -79,14 +74,5 @@
 }
 
 {$MAJAN_SITE_ADDRESS::8080} {
-	import majan
-}
-
-# Tenant custom domains over HTTPS (port 443 published). Any other name gets
-# no certificate, and the server refuses hosts it does not know.
-https:// {
-	tls {
-		on_demand
-	}
 	import majan
 }

@@ -6,15 +6,12 @@ import { Button } from '@/components/ui/button'
 import { Input, Label } from '@/components/ui/input'
 import { ErrorNote } from '@/components/ui/misc'
 import { ApiError } from '@/lib/api'
-import { useApplyBranding, useBranding } from '@/lib/branding'
 import { useAuth } from '@/providers/auth'
 import { usePreferences } from '@/providers/preferences'
 
 import { SsoButtons, takeSsoReturn } from './sso'
 
 export function LoginPage() {
-  const branding = useBranding(false)
-  useApplyBranding(branding)
   const { t } = useTranslation()
   const { login, loginWithCode, verifyTwoFactor } = useAuth()
   const [challenge, setChallenge] = useState<string | null>(null)
@@ -91,8 +88,8 @@ export function LoginPage() {
       <main className="relative flex flex-1 items-start justify-center px-4 pb-16 pt-[6vh] md:pt-[10vh]">
         <div className="w-full max-w-[22rem]">
           <div className="mb-8 flex flex-col items-center gap-3">
-            <img src={branding?.logo ?? '/favicon.svg'} alt="" className="size-14 object-contain" />
-            <h1 className="text-xl font-semibold tracking-tight">{branding?.name ?? t('app.name')}</h1>
+            <img src="/favicon.svg" alt="" className="size-14 object-contain" />
+            <h1 className="text-xl font-semibold tracking-tight">{t('app.name')}</h1>
           </div>
 
           <div className="rounded-xl border bg-card p-6 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_8px_24px_-12px_rgb(0_0_0/0.12)]">

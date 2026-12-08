@@ -11,7 +11,7 @@
 //!   denies. Nothing the panel sends besides the decision is trusted.
 //! - A grant stands for the admin who consented: the same policies as their
 //!   panel session, re-checked on every call (active, panel access and its
-//!   guard-rails, two-factor state, tenant pinned at consent).
+//!   guard-rails, two-factor state).
 //! - Only hashes of tokens and codes are stored. Refresh tokens rotate; a
 //!   refresh token used twice revokes the grant.
 
@@ -379,26 +379,7 @@ pub async fn consent_info(engine: &Engine, id: &str) -> laravel::Result<Value> {
         "loopback": rules::is_loopback(redirect),
         "scope": p["scope"],
         "write": Grant::from_scope(p["scope"].as_str().unwrap_or_default()) == Grant::Write,
-        "binding": binding(engine).await?,
     }))
-}
-
-/// What an approval now would bind to: the tenant the panel is working in,
-/// or the whole platform (shared installs only; `None` otherwise).
-async fn binding(engine: &Engine) -> laravel::Result<Value> {
-    if !super::tenancy::shared() {
-        return Ok(Value::Null);
-    }
-    let tenant = match super::tenancy::current_tenant() {
-        Some(id) => sqlx::query_as::<_, (String, String)>("SELECT slug, name FROM majan_tenants WHERE id = $1")
-            .bind(id)
-            .fetch_optional(engine.pool())
-            .await
-            .map_err(db)?
-            .map(|(slug, name)| json!({ "id": id, "slug": slug, "name": name })),
-        None => None,
-    };
-    Ok(json!({ "tenant": tenant, "per_schema": super::tenancy::per_schema() }))
 }
 
 /// The admin's decision; returns where the browser goes next.
@@ -442,7 +423,6 @@ pub async fn decide(
             "code_challenge": p["code_challenge"],
             "scope": grant.scope(),
             "admin_id": admin.id,
-            "tenant_id": super::tenancy::current_tenant(),
             "two_factor": two_factor,
         }),
         rules::CODE_TTL_SECS,
@@ -542,24 +522,20 @@ pub async fn token(engine: &Engine, f: &HashMap<String, String>) -> Result<Value
             let scope = c["scope"].as_str().unwrap_or(rules::SCOPE_READ).to_owned();
             let (access, refresh) = new_tokens();
             // A new approval replaces the app's earlier connection for this
-            // admin and tenant (a step-up from read to write, say).
+            // admin (a step-up from read to write, say).
+            sqlx::query("DELETE FROM majan_mcp_grants WHERE client_id = $1 AND admin_id = $2")
+                .bind(client_id)
+                .bind(c["admin_id"].as_i64().unwrap_or_default())
+                .execute(engine.pool())
+                .await
+                .map_err(|e| internal(db(e)))?;
             sqlx::query(
-                "DELETE FROM majan_mcp_grants WHERE client_id = $1 AND admin_id = $2 AND tenant_id IS NOT DISTINCT FROM $3",
-            )
-            .bind(client_id)
-            .bind(c["admin_id"].as_i64().unwrap_or_default())
-            .bind(c["tenant_id"].as_i64())
-            .execute(engine.pool())
-            .await
-            .map_err(|e| internal(db(e)))?;
-            sqlx::query(
-                "INSERT INTO majan_mcp_grants (client_id, admin_id, tenant_id, scope, two_factor, access_hash, access_expires_at, refresh_hash, refresh_expires_at)
-                 SELECT $1, a.id, $3, $4, $5, $6, now() + make_interval(secs => $8), $7, now() + make_interval(secs => $9)
+                "INSERT INTO majan_mcp_grants (client_id, admin_id, scope, two_factor, access_hash, access_expires_at, refresh_hash, refresh_expires_at)
+                 SELECT $1, a.id, $3, $4, $5, now() + make_interval(secs => $7), $6, now() + make_interval(secs => $8)
                  FROM majan_admins a WHERE a.id = $2 AND a.active",
             )
             .bind(client_id)
             .bind(c["admin_id"].as_i64().unwrap_or_default())
-            .bind(c["tenant_id"].as_i64())
             .bind(&scope)
             .bind(c["two_factor"].as_bool().unwrap_or(false))
             .bind(hash(&access))
@@ -670,26 +646,21 @@ pub async fn principal(engine: &Engine, token: &str, ip: &str) -> laravel::Resul
     if token.len() > 200 || !enabled(engine).await? {
         return Ok(None);
     }
-    let row: Option<(i64, Option<i64>, String, bool)> = sqlx::query_as(
+    let row: Option<(i64, String, bool)> = sqlx::query_as(
         "UPDATE majan_mcp_grants g SET last_used_at = now()
          WHERE access_hash = $1 AND access_expires_at > now()
-           AND (g.tenant_id IS NULL OR EXISTS (SELECT 1 FROM majan_tenants t WHERE t.id = g.tenant_id AND t.active))
-         RETURNING admin_id, tenant_id, scope, two_factor",
+         RETURNING admin_id, scope, two_factor",
     )
     .bind(hash(token))
     .fetch_optional(engine.pool())
     .await
     .map_err(db)?;
-    let Some((admin_id, tenant, scope, two_factor)) = row else {
+    let Some((admin_id, scope, two_factor)) = row else {
         return Ok(None);
     };
     let Some(admin) = Admin::find(admin_id).await?.filter(|a| a.active) else {
         return Ok(None);
     };
-    if admin.tenant_id.is_some() && admin.tenant_id != tenant {
-        return Ok(None);
-    }
-    super::tenancy::for_grant(tenant)?;
     super::observability::set_actor(format!("admin:{admin_id}"));
     laravel::context::add_hidden("majan.two_factor", two_factor);
     let principal = crate::http::handlers::items::admin_principal(&admin);
@@ -702,16 +673,15 @@ pub async fn principal(engine: &Engine, token: &str, ip: &str) -> laravel::Resul
 
 // ---- connections (panel) ------------------------------------------------------
 
-/// The caller's connected apps; super admins on the platform see everyone's.
+/// The caller's connected apps; super admins see everyone's.
 pub async fn connections(engine: &Engine, admin: &Admin) -> laravel::Result<Value> {
-    let all = admin.super_admin && super::tenancy::current_tenant().is_none();
+    let all = admin.super_admin;
     let data: sqlx::types::Json<Value> = sqlx::query_scalar(
         "SELECT COALESCE(json_agg(t), '[]'::json) FROM (
            SELECT g.id, g.client_id, COALESCE(NULLIF(c.name, ''), g.client_id) AS client_name, c.kind, g.scope,
-                  g.admin_id, a.email AS admin_email, g.tenant_id, tn.slug AS tenant_slug, g.created_at, g.last_used_at, g.refresh_expires_at
+                  g.admin_id, a.email AS admin_email, g.created_at, g.last_used_at, g.refresh_expires_at
            FROM majan_mcp_grants g JOIN majan_admins a ON a.id = g.admin_id
            LEFT JOIN majan_mcp_clients c ON c.client_id = g.client_id
-           LEFT JOIN majan_tenants tn ON tn.id = g.tenant_id
            WHERE (g.admin_id = $1 OR $2) AND g.refresh_expires_at > now()
            ORDER BY g.created_at DESC) t",
     )
@@ -724,7 +694,7 @@ pub async fn connections(engine: &Engine, admin: &Admin) -> laravel::Result<Valu
 }
 
 pub async fn disconnect(engine: &Engine, admin: &Admin, id: i64, ip: Option<String>) -> laravel::Result<()> {
-    let all = admin.super_admin && super::tenancy::current_tenant().is_none();
+    let all = admin.super_admin;
     let n = sqlx::query("DELETE FROM majan_mcp_grants WHERE id = $1 AND (admin_id = $2 OR $3)")
         .bind(id)
         .bind(admin.id)

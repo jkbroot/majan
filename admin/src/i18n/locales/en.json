@@ -13,14 +13,12 @@
     "settings": "Settings",
     "soon": "Soon",
     "api_docs": "API reference",
-    "tenants": "Tenants",
     "plugins": "Plugins",
     "templates": "Templates",
     "panels": "App panels",
     "logs": "Logs",
     "users": "Users",
-    "sign_in_apps": "Sign-in apps",
-    "workspace": "Workspace"
+    "sign_in_apps": "Sign-in apps"
   },
   "auth": {
     "title": "Sign in",
@@ -91,7 +89,8 @@
     "retry": "Retry",
     "close": "Close",
     "save": "Save",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "super_admin_only": "Only super admins can open this page."
   },
   "model": {
     "types": "Download types",
@@ -348,7 +347,7 @@
     "title": "API reference",
     "subtitle": "Generated from your data model, always up to date. Import openapi.json into Postman or an SDK generator.",
     "schemas": "Schemas",
-    "graphql_hint": "Runs as you, with your policies and the selected tenant. Apps call POST /api/v1/graphql.",
+    "graphql_hint": "Runs as you, with your policies. Apps call POST /api/v1/graphql.",
     "query": "Query",
     "variables": "Variables (JSON)",
     "variables_invalid": "Variables must be valid JSON.",
@@ -358,9 +357,6 @@
     "running": "Running…"
   },
   "access": {
-    "tenant": "Tenant",
-    "no_tenant": "Platform",
-    "managed_by_platform": "Managed by the platform",
     "title": "Access & policies",
     "subtitle": "Deny by default. Policies grant permissions and attach to roles or directly to users.",
     "super_only": "Only super admins can manage access.",
@@ -448,7 +444,7 @@
     "reset_2fa": "Reset 2FA",
     "reset_2fa_confirm": "Turn off this user's two-factor sign-in and sign them out? Use this when they lost their device.",
     "tab_channels": "Channels",
-    "channels_hint": "WebSocket channels for broadcast between clients and presence, with no database write. A channel stays closed unless a policy grants it. Read lets a client join, hear broadcasts and see who is present; publish lets it broadcast and share a presence state. Channels never cross tenants.",
+    "channels_hint": "WebSocket channels for broadcast between clients and presence, with no database write. A channel stays closed unless a policy grants it. Read lets a client join, hear broadcasts and see who is present; publish lets it broadcast and share a presence state.",
     "channels_empty": "This policy grants no channels.",
     "channels_admin_access": "Full access covers every channel.",
     "channel_pattern": "Channel pattern",
@@ -793,27 +789,6 @@
     "connecting": "Connecting…",
     "offline": "Offline"
   },
-  "tenants": {
-    "title": "Tenants",
-    "subtitle": "Each tenant has its own data, users and files on the same data model.",
-    "slug": "Identifier",
-    "slug_hint": "Sent as the X-Tenant header, e.g. acme.",
-    "name": "Name",
-    "create": "Add tenant",
-    "people": "People",
-    "counts": "{{users}} users · {{admins}} admins",
-    "active": "Active",
-    "adopt": "Adopt existing data",
-    "adopt_hint": "Give rows, users and files created before multi-tenancy to this tenant, and turn on row-level security.",
-    "adopt_confirm": "Give all data without a tenant to {{name}}? This cannot be undone from the panel.",
-    "adopted": "{{name}} now owns the data of {{collections}} collections, {{users}} users and {{files}} files.",
-    "empty": "No tenants yet",
-    "single": "This install is single-tenant.",
-    "platform_only": "Only platform super admins manage tenants.",
-    "switch": "Tenant",
-    "all": "All tenants",
-    "per_schema": "Each tenant has its own PostgreSQL schema for content tables. Pick a tenant in the switcher above to view or edit its content; data model edits apply to every tenant at once."
-  },
   "shell": {
     "modules": "Modules",
     "search": "Search…",
@@ -885,7 +860,7 @@
     "import": "Import",
     "export": "Export this project",
     "bad_file": "This file is not a template.",
-    "export_note": "Exports never include data, users, tenants, API keys or webhook secrets.",
+    "export_note": "Exports never include data, users, API keys or webhook secrets.",
     "preview": "Preview",
     "preview_hint": "What this template adds. Nothing is changed until you apply it.",
     "apply": "Apply template",
@@ -1226,8 +1201,8 @@
   },
   "settings": {
     "title": "System settings",
-    "description": "Applied at once to every tenant, without a restart. Anything left as in majan.toml follows the file.",
-    "platform_only": "System settings are for platform admins only.",
+    "description": "Applied at once, without a restart. Anything left as in majan.toml follows the file.",
+    "platform_only": "System settings are for super admins only.",
     "general": "General",
     "project_name": "Project name",
     "from_file": "Value in the install file: {{value}}",
@@ -1248,7 +1223,6 @@
     "order_hint": "The order is the fallback order: when a value is missing in the requested language, the default language is shown, then the next in the list. Removing a language keeps its stored values but stops new writes in it.",
     "fixed": "From the install file",
     "fixed_hint": "These change in majan.toml with a server restart, because changing them on a running install could harm data.",
-    "tenancy": "Tenancy",
     "features": "Features",
     "save": "Save settings",
     "saving": "Saving…",
@@ -1529,8 +1503,6 @@
     "with_passkey": "Sign in with a passkey",
     "with_phone": "Phone",
     "with_provider": "Continue with {{name}}",
-    "workspace": "Workspace",
-    "workspace_hint": "Your organization's identifier, if your administrator gave you one.",
     "yes": "Yes"
   },
   "panels": {
@@ -1540,7 +1512,7 @@
     "create": "Create",
     "empty": "No app panels yet",
     "empty_hint": "Create a panel, pick the collections it manages and design its dashboard.",
-    "platform_only": "Only platform super admins build app panels.",
+    "platform_only": "Only super admins build app panels.",
     "edit": "Edit",
     "open": "Open panel",
     "delete": "Delete",
@@ -1772,8 +1744,8 @@
   },
   "logs": {
     "title": "Logs",
-    "subtitle": "API requests from every tenant, kept for {{days}} days. Route templates only: no bodies, query strings or tokens.",
-    "platform_only": "Only platform super admins can read the request log.",
+    "subtitle": "API requests, kept for {{days}} days. Route templates only: no bodies, query strings or tokens.",
+    "platform_only": "Only super admins can read the request log.",
     "disabled": "The request log is off (MAJAN_REQUEST_LOG_DAYS=0). Metrics still work.",
     "refresh": "Refresh",
     "requests_24h": "Requests (24 h)",
@@ -1798,7 +1770,6 @@
     "time": "Time",
     "request": "Request",
     "duration": "Duration",
-    "tenant": "Tenant",
     "ip": "IP",
     "range": "{{from}}–{{to}} of {{total}}",
     "prev": "Previous page",
@@ -1855,10 +1826,7 @@
     "read_only": "Read only",
     "read_write": "Read and write",
     "disconnect": "Disconnect",
-    "disconnect_confirm": "Disconnect {{name}}? The tool will need a new approval.",
-    "bound_tenant": "The tool works inside the tenant {{name}} only.",
-    "bound_platform": "The tool works across the whole platform (every tenant) with your permissions.",
-    "bound_platform_schema": "No tenant is selected, and collection data needs one on this install. Pick the tenant in the panel, then start connecting again."
+    "disconnect_confirm": "Disconnect {{name}}? The tool will need a new approval."
   },
   "comments": {
     "title": "Comments",
@@ -1946,7 +1914,6 @@
       "primary_key": "the primary key must be one column named id",
       "id_type": "id must be an integer (uuid and other keys come later)",
       "id_default": "id needs a default (serial or identity)",
-      "tenant_column": "a tenant_id column is reserved for Majan's tenancy",
       "name_taken": "its name is reserved or taken; choose a collection name",
       "name_invalid": "the chosen collection name is not valid",
       "name_exists": "a collection with the chosen name exists",
@@ -2008,23 +1975,6 @@
     "done": "Done",
     "open_flow": "Open the flow"
   },
-  "branding": {
-    "title": "{{name}} branding",
-    "edit": "Branding",
-    "name": "Display name",
-    "name_hint": "Shown in the side rail and on sign-in. Leave empty to use the tenant name.",
-    "color": "Primary colour",
-    "color_hint": "As #rrggbb. Leave empty for the default.",
-    "reset": "Default",
-    "logo": "Logo",
-    "logo_hint": "PNG, JPEG or WebP up to 256 KB. SVG is not accepted.",
-    "upload": "Upload logo",
-    "remove": "Remove",
-    "preview": "Preview",
-    "sample": "Primary button",
-    "domain": "Custom domain",
-    "domain_hint": "Like portal.example.com. Point its DNS at your server and Caddy gets the certificate. Passkey and identity-provider sign-in stay on the main address."
-  },
   "oidc_consent": {
     "title": "{{app}} wants to sign you in",
     "as": "As {{name}}",
@@ -2039,9 +1989,7 @@
     "allow": "Allow",
     "deny": "Deny",
     "sign_in_for": "Sign in to continue to {{app}}.",
-    "expired": "This request has expired. Go back to the app and start again.",
-    "other_workspace": "This app is for people of another workspace. Sign in with another account.",
-    "switch": "Switch account"
+    "expired": "This request has expired. Go back to the app and start again."
   },
   "sign_in_apps": {
     "title": "Sign-in apps",
@@ -2057,8 +2005,6 @@
     "name_hint": "People see it on the consent page.",
     "redirect_uris": "Redirect URIs",
     "redirect_uris_hint": "One per line, exactly as the app sends it. https only, or http on localhost for development.",
-    "tenant": "Tenant",
-    "tenant_hint": "The app signs in this tenant's users only.",
     "confidential": "Server-side app (has a secret)",
     "confidential_hint": "For web apps that keep the secret on their server. Turn off for mobile and browser apps, which rely on PKCE alone.",
     "trusted": "Trusted app (no consent question)",
@@ -2171,46 +2117,5 @@
     "none": "None",
     "access_note": "They act as the signed-in admin, so the admin's own permissions still apply on top.",
     "trust_warning": "Anything an extension can read may leave the browser, so install only extensions you trust."
-  },
-  "workspace": {
-    "branding": "Branding",
-    "activity": "Activity",
-    "saved": "Saved",
-    "no_tenant": "This page is for tenant admins.",
-    "no_activity": "No activity yet.",
-    "when": "When",
-    "who": "Who",
-    "what": "Action",
-    "where": "On",
-    "more": "More",
-    "actor_platform": "Platform administration",
-    "actor_system": "System",
-    "actor_removed": "Deleted account",
-    "actions": {
-      "create": "Created",
-      "update": "Updated",
-      "delete": "Deleted",
-      "branding": "Changed branding",
-      "revert": "Restored a version",
-      "export": "Exported data",
-      "forget": "Forgot the account",
-      "domain": "Domain change",
-      "version_create": "Draft created",
-      "version_save": "Draft saved",
-      "version_promote": "Draft published",
-      "version_delete": "Draft deleted",
-      "comment_update": "Comment edited",
-      "comment_delete": "Comment deleted",
-      "flow_save": "Flow saved",
-      "flow_delete": "Flow deleted",
-      "flow_run": "Flow run"
-    },
-    "targets": {
-      "users": "App users",
-      "majan_admins": "Panel users",
-      "majan_files": "Files",
-      "majan_tenants": "Branding",
-      "majan_flows": "Flows"
-    }
   }
 }

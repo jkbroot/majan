@@ -177,7 +177,6 @@ pub async fn admin_revert(
 pub async fn app_principal(request: &Request) -> laravel::Result<Principal> {
     use laravel::auth::RequestGuard;
     if request.bearer_token().is_none() {
-        crate::services::tenancy::for_app(None)?;
         return Ok(Principal::Public);
     }
     match crate::http::guards::AppTokens.user(request).await? {

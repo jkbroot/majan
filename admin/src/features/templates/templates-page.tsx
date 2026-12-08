@@ -8,8 +8,8 @@ import { Card } from '@/components/ui/card'
 import { Badge, EmptyState, ErrorNote, PageHeader, Skeleton } from '@/components/ui/misc'
 import { Sheet } from '@/components/ui/sheet'
 import { localized } from '@/features/plugins/use-plugins'
-import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { api, ApiError } from '@/lib/api'
+import { useIsSuperAdmin } from '@/providers/auth'
 
 interface Summary {
   id: string
@@ -43,14 +43,14 @@ const PARTS = ['collections', 'policies', 'flows', 'endpoints', 'dashboards', 'p
 export function TemplatesPage() {
   const { t, i18n } = useTranslation()
   const lang = i18n.resolvedLanguage ?? 'ar'
-  const platform = useIsPlatformAdmin()
+  const superAdmin = useIsSuperAdmin()
   const file = useRef<HTMLInputElement>(null)
   const [source, setSource] = useState<Source | null>(null)
   const [fileError, setFileError] = useState<string | null>(null)
   const list = useQuery({
     queryKey: ['templates'],
     queryFn: () => api.get<{ data: Summary[] }>('/admin/templates').then((r) => r.data),
-    enabled: platform,
+    enabled: superAdmin,
   })
   const exporter = useMutation({
     mutationFn: async () => {
@@ -75,7 +75,7 @@ export function TemplatesPage() {
     }
   }
 
-  if (!platform) return <EmptyState icon={LayoutTemplate} title={t('tenants.platform_only')} />
+  if (!superAdmin) return <EmptyState icon={LayoutTemplate} title={t('common.super_admin_only')} />
   const error = fileError ?? (list.error ? message(list.error) : exporter.error ? message(exporter.error) : null)
 
   return (

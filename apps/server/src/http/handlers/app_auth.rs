@@ -43,10 +43,8 @@ pub struct Credentials {
 pub async fn login(engine: Inject<Engine>, request: Request) -> laravel::Result<Json<Value>> {
     let input: Credentials = request.json()?;
     let email = input.email.trim().to_lowercase();
-    let tenant = crate::services::tenancy::app_tenant()?;
-    let id: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE email = $1 AND coalesce(tenant_id, 0) = coalesce($2, 0)")
+    let id: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
         .bind(&email)
-        .bind(tenant)
         .fetch_optional(engine.pool())
         .await
         .map_err(db)?;
@@ -183,10 +181,8 @@ pub async fn otp_verify(engine: Inject<Engine>, request: Request) -> laravel::Re
         laravel::abort!(422, "request a new code");
     }
 
-    let tenant = crate::services::tenancy::app_tenant()?;
-    let existing: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE phone = $1 AND coalesce(tenant_id, 0) = coalesce($2, 0)")
+    let existing: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE phone = $1")
         .bind(&phone)
-        .bind(tenant)
         .fetch_optional(engine.pool())
         .await
         .map_err(db)?;
@@ -198,12 +194,11 @@ pub async fn otp_verify(engine: Inject<Engine>, request: Request) -> laravel::Re
             rand::rng().fill_bytes(&mut secret);
             let password = hash::make(&hex::encode(secret)).await?.as_str().to_owned();
             sqlx::query_scalar(
-                "INSERT INTO users (name, phone, password, role, tenant_id, created_at, updated_at)
-                 VALUES ($1, $1, $2, 'customer', $3, now(), now()) RETURNING id",
+                "INSERT INTO users (name, phone, password, role, created_at, updated_at)
+                 VALUES ($1, $1, $2, 'customer', now(), now()) RETURNING id",
             )
             .bind(&phone)
             .bind(&password)
-            .bind(tenant)
             .fetch_one(engine.pool())
             .await
             .map_err(db)?

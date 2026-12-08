@@ -5,7 +5,7 @@
 //! - The link reads as that admin, through `DataService`, limited to the
 //!   fields chosen when it was made (all the fields the admin reads when
 //!   none were chosen). The admin's access is checked again on every open
-//!   (active account, same tenant, panel access, read scope), so a lost
+//!   (active account, panel access, read scope), so a lost
 //!   grant or a deleted admin ends the link.
 //! - It ends at its expiry, after `max_uses` opens (counted atomically), or
 //!   when revoked by its creator or a super admin. It goes with the item and
@@ -37,16 +37,6 @@ fn db(e: sqlx::Error) -> laravel::Error {
 /// Links work only while the `share_links` security setting is on.
 async fn enabled(engine: &Engine) -> laravel::Result<bool> {
     Ok(super::settings::security(engine).await?.share_links)
-}
-
-/// The tenant a link is pinned to must still be active.
-async fn tenant_active(engine: &Engine, tenant: i64) -> laravel::Result<bool> {
-    let active: Option<bool> = sqlx::query_scalar("SELECT active FROM majan_tenants WHERE id = $1")
-        .bind(tenant)
-        .fetch_optional(engine.pool())
-        .await
-        .map_err(db)?;
-    Ok(active.unwrap_or(false))
 }
 
 /// What a new link allows.
@@ -159,14 +149,12 @@ pub async fn create(
         .get(collection, item, &query_for(new.fields.as_deref()))
         .await?;
     let token = super::challenges::random_secret(32);
-    let tenant = super::tenancy::current_tenant();
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO majan_shares (tenant_id, collection, item, token_hash, name, fields, created_by, expires_at, max_uses, two_factor)
-         VALUES ($1, $2, $3, $4, $5, $6, $7,
-                 CASE WHEN $8::bigint IS NULL THEN NULL ELSE now() + make_interval(hours => $8::int) END, $9, $10)
+        "INSERT INTO majan_shares (collection, item, token_hash, name, fields, created_by, expires_at, max_uses, two_factor)
+         VALUES ($1, $2, $3, $4, $5, $6,
+                 CASE WHEN $7::bigint IS NULL THEN NULL ELSE now() + make_interval(hours => $7::int) END, $8, $9)
          RETURNING id",
     )
-    .bind(tenant)
     .bind(collection)
     .bind(item)
     .bind(hash(&token))
@@ -205,28 +193,25 @@ pub async fn list(
                   (s.revoked_at IS NULL AND (s.expires_at IS NULL OR s.expires_at > now())
                    AND (s.max_uses IS NULL OR s.uses < s.max_uses)) AS active
              FROM majan_shares s LEFT JOIN majan_admins a ON a.id = s.created_by
-            WHERE s.collection = $1 AND s.item = $2 AND s.tenant_id IS NOT DISTINCT FROM $3
+            WHERE s.collection = $1 AND s.item = $2
             ORDER BY s.id DESC LIMIT 100) x",
     )
     .bind(collection)
     .bind(item)
-    .bind(super::tenancy::current_tenant())
     .fetch_all(engine.pool())
     .await
     .map_err(db)?;
     Ok(json!({ "data": rows }))
 }
 
-/// Revokes a link: its creator, or a super admin, in the same tenant.
+/// Revokes a link: its creator, or a super admin.
 pub async fn revoke(engine: &Engine, admin: &Admin, id: i64) -> laravel::Result<()> {
     let done: Option<(String, i64)> = sqlx::query_as(
         "UPDATE majan_shares SET revoked_at = now()
-          WHERE id = $1 AND revoked_at IS NULL AND tenant_id IS NOT DISTINCT FROM $2
-            AND (created_by = $3 OR $4)
+          WHERE id = $1 AND revoked_at IS NULL AND (created_by = $2 OR $3)
           RETURNING collection, item",
     )
     .bind(id)
-    .bind(super::tenancy::current_tenant())
     .bind(admin.id)
     .bind(admin.super_admin)
     .fetch_optional(engine.pool())
@@ -247,8 +232,8 @@ pub async fn revoke(engine: &Engine, admin: &Admin, id: i64) -> laravel::Result<
     Ok(())
 }
 
-/// id, tenant, collection, item, fields, creator, two_factor
-type Found = (i64, Option<i64>, String, i64, Option<Vec<String>>, i64, bool);
+/// id, collection, item, fields, creator, two_factor
+type Found = (i64, String, i64, Option<Vec<String>>, i64, bool);
 
 /// Opens a link: the item with the shared fields, plus how to show them.
 /// `None` when the link is unknown, ended or its creator lost access.
@@ -260,7 +245,7 @@ pub async fn open(engine: &Engine, token: &str, ip: &str) -> laravel::Result<Opt
         return Ok(None);
     }
     let row: Option<Found> = sqlx::query_as(
-        "SELECT id, tenant_id, collection, item, fields, created_by, two_factor FROM majan_shares
+        "SELECT id, collection, item, fields, created_by, two_factor FROM majan_shares
           WHERE token_hash = $1 AND revoked_at IS NULL
             AND (expires_at IS NULL OR expires_at > now())
             AND (max_uses IS NULL OR uses < max_uses)",
@@ -269,21 +254,12 @@ pub async fn open(engine: &Engine, token: &str, ip: &str) -> laravel::Result<Opt
     .fetch_optional(engine.pool())
     .await
     .map_err(db)?;
-    let Some((id, tenant, collection, item, fields, creator, two_factor)) = row else {
+    let Some((id, collection, item, fields, creator, two_factor)) = row else {
         return Ok(None);
     };
     let Some(admin) = Admin::find(creator).await?.filter(|a| a.active) else {
         return Ok(None);
     };
-    if admin.tenant_id.is_some() && admin.tenant_id != tenant {
-        return Ok(None);
-    }
-    if let Some(t) = tenant
-        && !tenant_active(engine, t).await?
-    {
-        return Ok(None);
-    }
-    super::tenancy::for_grant(tenant)?;
     laravel::context::add_hidden("majan.two_factor", two_factor);
     super::observability::set_actor(format!("admin:{}", admin.id));
     let svc = data(engine, &admin, Some(ip.to_owned()));
@@ -371,11 +347,10 @@ pub async fn open(engine: &Engine, token: &str, ip: &str) -> laravel::Result<Opt
 }
 
 /// Links of a deleted item go with it.
-pub async fn delete_item(engine: &Engine, tenant: Option<i64>, collection: &str, item: i64) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM majan_shares WHERE collection = $1 AND item = $2 AND tenant_id IS NOT DISTINCT FROM $3")
+pub async fn delete_item(engine: &Engine, collection: &str, item: i64) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM majan_shares WHERE collection = $1 AND item = $2")
         .bind(collection)
         .bind(item)
-        .bind(tenant)
         .execute(engine.pool())
         .await?;
     Ok(())

@@ -42,8 +42,7 @@ async fn api_key_principal(engine: &Engine, key: &str) -> laravel::Result<Option
     Ok(key_principal(engine, key, false).await?.map(|(p, _)| p))
 }
 
-/// An API key allowed on the MCP server, as a service principal (also sets
-/// the key's tenant scope).
+/// An API key allowed on the MCP server, as a service principal.
 /// The key's principal and whether it is read-only on MCP.
 pub async fn mcp_principal(engine: &Engine, key: &str) -> laravel::Result<Option<(Principal, bool)>> {
     key_principal(engine, key, true).await
@@ -56,7 +55,7 @@ async fn key_principal(engine: &Engine, key: &str, mcp: bool) -> laravel::Result
     let hash = hex::encode(Sha256::digest(key.as_bytes()));
     let row = sqlx::query(
         "UPDATE majan_api_keys SET last_used_at = now() WHERE key_hash = $1 AND active
-           AND (expires_at IS NULL OR expires_at > now()) AND (mcp OR NOT $2) RETURNING id, policy_key, tenant_id, mcp_read_only",
+           AND (expires_at IS NULL OR expires_at > now()) AND (mcp OR NOT $2) RETURNING id, policy_key, mcp_read_only",
     )
     .bind(&hash)
     .bind(mcp)
@@ -65,7 +64,6 @@ async fn key_principal(engine: &Engine, key: &str, mcp: bool) -> laravel::Result
     .map_err(db)?;
     Ok(match row {
         Some(r) => {
-            super::tenancy::for_api_key(r.try_get("tenant_id").map_err(db)?)?;
             let id: i64 = r.try_get("id").map_err(db)?;
             super::observability::set_actor(format!("key:{id}"));
             Some((Principal::Service { policy: r.try_get("policy_key").map_err(db)? }, r.try_get("mcp_read_only").map_err(db)?))
@@ -92,10 +90,7 @@ async fn caller(engine: &Engine, auth: &EndpointAuth, request: &Request) -> lara
     };
     let unauthorized = || laravel::abort_with(401, "authentication required");
     match auth {
-        EndpointAuth::Public => {
-            super::tenancy::for_app(None)?;
-            Ok(Caller { principal: Principal::Public, key: format!("ip:{ip}") })
-        }
+        EndpointAuth::Public => Ok(Caller { principal: Principal::Public, key: format!("ip:{ip}") }),
         EndpointAuth::AppUser => app_user().await?.ok_or_else(unauthorized),
         EndpointAuth::Admin => admin().await?.ok_or_else(unauthorized),
         EndpointAuth::ApiKey => {
@@ -133,11 +128,10 @@ fn method_of(request: &Request) -> laravel::Result<Method> {
     })
 }
 
-/// Cache key of an endpoint answer: caller, tenant, endpoint and input.
-fn cache_key(caller: &str, tenant: Option<i64>, endpoint: &str, input: &Map<String, Value>) -> String {
-    let tenant = tenant.map_or_else(|| "-".to_owned(), |t| t.to_string());
+/// Cache key of an endpoint answer: caller, endpoint and input.
+fn cache_key(caller: &str, endpoint: &str, input: &Map<String, Value>) -> String {
     let digest = hex::encode(Sha256::digest(
-        format!("{caller}|{tenant}|{endpoint}|{}", Value::Object(input.clone())).as_bytes(),
+        format!("{caller}|{endpoint}|{}", Value::Object(input.clone())).as_bytes(),
     ));
     format!("endpoint:{endpoint}:{}", &digest[..24])
 }
@@ -172,10 +166,7 @@ pub async fn dispatch(engine: &Engine, path: &str, request: &Request) -> laravel
     let country = crate::http::handlers::users::default_country().await?;
     let input = endpoint.validate_input(&raw, &country).map_err(error::core)?;
 
-    // The tenant is part of the key: a public caller has the same key in every
-    // tenant, and one tenant's answer must never be served to another.
-    let tenant = crate::services::tenancy::current_tenant().or_else(crate::services::tenancy::requested);
-    let cache_key = endpoint.cache_seconds.map(|_| cache_key(&caller.key, tenant, &endpoint.id, &input));
+    let cache_key = endpoint.cache_seconds.map(|_| cache_key(&caller.key, &endpoint.id, &input));
     if let Some(key) = &cache_key
         && let Some(hit) = laravel::cache::get::<Value>(key).await?
     {
@@ -199,7 +190,7 @@ async fn run_handler(engine: &Engine, endpoint: &Endpoint, input: &Map<String, V
     match &endpoint.handler {
         Handler::Flow { flow } => {
             let trigger = json!({ "type": "endpoint", "endpoint": endpoint.id, "input": input });
-            super::flows::run_inline(engine, flow, None, trigger, principal, 0).await
+            super::flows::run_inline(engine, flow, trigger, principal, 0).await
         }
         Handler::Query { collection, query } => {
             let rendered = flow::render(query, &ctx);
@@ -244,7 +235,7 @@ pub async fn validate(engine: &Engine, endpoint: &Endpoint) -> laravel::Result<(
     all.push(endpoint.clone());
     EndpointRouter::build(all).map_err(error::core)?;
     match &endpoint.handler {
-        Handler::Flow { flow } if super::flows::load_owned(engine, flow, None).await?.is_none() => Err(laravel::abort_with(422, format!("unknown flow `{flow}`"))),
+        Handler::Flow { flow } if super::flows::load(engine, flow).await?.is_none() => Err(laravel::abort_with(422, format!("unknown flow `{flow}`"))),
         Handler::Query { collection, .. } if engine.find(collection).await.map_err(error::port)?.is_none() => {
             Err(laravel::abort_with(422, format!("unknown collection `{collection}`")))
         }
@@ -259,13 +250,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cache_key_separates_tenants() {
+    fn cache_key_separates_callers_and_inputs() {
         let input = Map::from_iter([("limit".to_owned(), json!(20))]);
-        let a = cache_key("public", Some(1), "store_catalog", &input);
-        assert_eq!(a, cache_key("public", Some(1), "store_catalog", &input));
-        assert_ne!(a, cache_key("public", Some(2), "store_catalog", &input));
-        assert_ne!(a, cache_key("public", None, "store_catalog", &input));
-        assert_ne!(a, cache_key("user:1", Some(1), "store_catalog", &input));
+        let a = cache_key("public", "store_catalog", &input);
+        assert_eq!(a, cache_key("public", "store_catalog", &input));
+        assert_ne!(a, cache_key("user:1", "store_catalog", &input));
+        assert_ne!(a, cache_key("public", "store_catalog", &Map::new()));
         assert!(a.starts_with("endpoint:store_catalog:"));
     }
 }

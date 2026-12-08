@@ -25,7 +25,6 @@
 - **Custom APIs**: endpoints defined in the panel with typed input contracts, five auth modes, API keys, rate limits and caching.
 - **Storage**: multiple disks (AWS S3, Cloudflare R2, Wasabi, MinIO, …) with public/private rules.
 - **Realtime**: server-sent change events for the panel and apps, filtered by each reader's permissions (`GET /api/v1/realtime`).
-- **Tenancy**: single or shared database, chosen at install. Shared installs isolate every tenant twice: a `tenant_id` condition in every query and PostgreSQL Row-Level Security (forced, through a non-superuser role); users, files, API keys, realtime and flow runs are per tenant.
 
 ## Quick start
 
@@ -40,7 +39,7 @@ open http://localhost:8080
 
 | Path | What |
 |---|---|
-| `crates/majan-core` | Framework-free domain: schema, query compiler, permissions, i18n, flows, endpoints, storage, tenancy |
+| `crates/majan-core` | Framework-free domain: schema, query compiler, permissions, i18n, flows, endpoints, storage |
 | `apps/server` | Laravel for Rust application (the only crate that depends on the framework) |
 | `admin` | React 19 + TypeScript + Tailwind panel (RTL, light/dark) |
 | `docker` | Dockerfiles and the Caddy config |

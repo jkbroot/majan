@@ -63,8 +63,6 @@ export interface ClientOptions {
   token?: string | null
   /** A server-to-server key sent as `X-Api-Key`. Never use it in browsers. */
   apiKey?: string
-  /** Tenant slug for multi-tenant installs (sent as `X-Tenant`). */
-  tenant?: string
   fetch?: typeof fetch
   /** For runtimes without a global `WebSocket` (realtime falls back to server-sent events). */
   WebSocket?: typeof WebSocket
@@ -308,7 +306,6 @@ export class MajanClient<S extends object = AnySchema> {
       this.socket = new RealtimeSocket({
         url: this.options.url,
         token: () => this.token,
-        tenant: this.options.tenant,
         WebSocket: this.options.WebSocket,
       })
     }
@@ -318,7 +315,7 @@ export class MajanClient<S extends object = AnySchema> {
   /**
    * Joins a WebSocket channel for broadcast and presence between clients.
    * Channels are closed unless a policy grants them (read to join, publish
-   * to broadcast and track presence); they never cross tenants.
+   * to broadcast and track presence).
    *
    *   const room = majan.channel('room.42', { onBroadcast: (event, payload, sender) => ... })
    *   room.broadcast('typing', { on: true })
@@ -338,7 +335,6 @@ export class MajanClient<S extends object = AnySchema> {
     if (init.body !== undefined) headers['Content-Type'] = 'application/json'
     if (this.token) headers.Authorization = `Bearer ${this.token}`
     else if (this.options.apiKey) headers['X-Api-Key'] = this.options.apiKey
-    if (this.options.tenant) headers['X-Tenant'] = this.options.tenant
     const res = await (this.options.fetch ?? fetch)(url, {
       method,
       headers,
@@ -576,7 +572,6 @@ export class MajanClient<S extends object = AnySchema> {
         try {
           const headers: Record<string, string> = { Accept: 'text/event-stream' }
           if (this.token) headers.Authorization = `Bearer ${this.token}`
-          if (this.options.tenant) headers['X-Tenant'] = this.options.tenant
           const res = await (this.options.fetch ?? fetch)(new URL('/api/v1/realtime', this.options.url), { headers, signal: abort.signal })
           if (!res.ok || !res.body) throw new MajanError(res.statusText || 'realtime unavailable', res.status, null)
           const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()

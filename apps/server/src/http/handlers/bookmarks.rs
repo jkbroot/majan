@@ -20,8 +20,7 @@ fn viewer(a: &Admin) -> Viewer {
     Viewer {
         admin: a.id,
         role: a.role.clone(),
-        tenant: a.tenant_id,
-        platform: crate::services::tenancy::require_platform(a.super_admin, a.tenant_id).is_ok(),
+        super_admin: a.super_admin,
     }
 }
 

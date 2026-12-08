@@ -7,9 +7,9 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { FormRow, Input, Select } from '@/components/ui/input'
 import { Badge, EmptyState, ErrorNote, PageHeader, Skeleton } from '@/components/ui/misc'
-import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { api, ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { useIsSuperAdmin } from '@/providers/auth'
 
 interface LogRow {
   id: number
@@ -19,7 +19,6 @@ interface LogRow {
   status: number
   duration_ms: number
   actor: string
-  tenant_id: number | null
   ip: string
   request_id: string | null
 }
@@ -67,10 +66,10 @@ function statusTone(status: number): string {
   return 'bg-success/15 text-success'
 }
 
-/** The request log and a 24-hour summary per route (platform super admins). */
+/** The request log and a 24-hour summary per route (super admins). */
 export function LogsPage() {
   const { t, i18n } = useTranslation()
-  const platform = useIsPlatformAdmin()
+  const superAdmin = useIsSuperAdmin()
   const [draft, setDraft] = useState<Filters>(EMPTY)
   const [filters, setFilters] = useState<Filters>(EMPTY)
   const [offset, setOffset] = useState(0)
@@ -90,17 +89,17 @@ export function LogsPage() {
   const logs = useQuery({
     queryKey: ['logs', qs],
     queryFn: () => api.get<{ data: LogRow[]; meta: { total: number; retention_days: number } }>(`/admin/logs?${qs}`),
-    enabled: platform,
+    enabled: superAdmin,
     placeholderData: keepPreviousData,
   })
   const summary = useQuery({
     queryKey: ['logs-summary'],
     queryFn: () => api.get<Summary>('/admin/logs/summary'),
-    enabled: platform,
+    enabled: superAdmin,
     staleTime: 30_000,
   })
 
-  if (!platform) return <EmptyState icon={ScrollText} title={t('logs.platform_only')} />
+  if (!superAdmin) return <EmptyState icon={ScrollText} title={t('logs.platform_only')} />
 
   const set = (k: keyof Filters) => (e: { target: { value: string } }) => setDraft((d) => ({ ...d, [k]: e.target.value }))
   const apply = () => {
@@ -230,7 +229,6 @@ export function LogsPage() {
                   <th className="px-4 py-2.5 text-start font-medium">{t('logs.status')}</th>
                   <th className="px-4 py-2.5 text-end font-medium">{t('logs.duration')}</th>
                   <th className="px-4 py-2.5 text-start font-medium">{t('logs.actor')}</th>
-                  <th className="px-4 py-2.5 text-start font-medium">{t('logs.tenant')}</th>
                   <th className="px-4 py-2.5 text-start font-medium">{t('logs.ip')}</th>
                 </tr>
               </thead>
@@ -247,7 +245,6 @@ export function LogsPage() {
                         {r.actor}
                       </button>
                     </td>
-                    <td className="px-4 py-2 tabular-nums text-muted-foreground">{r.tenant_id ?? '—'}</td>
                     <td className="px-4 py-2 font-mono text-xs text-muted-foreground" dir="ltr">{r.ip}</td>
                   </tr>
                 ))}

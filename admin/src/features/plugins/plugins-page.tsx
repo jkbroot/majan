@@ -11,8 +11,8 @@ import { Sheet } from '@/components/ui/sheet'
 import { Switch } from '@/components/ui/switch'
 import { Tabs } from '@/components/ui/tabs'
 import { JsonField } from '@/features/flows/json-field'
-import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { api, ApiError } from '@/lib/api'
+import { useIsSuperAdmin } from '@/providers/auth'
 
 import { MarketplaceTab } from './marketplace'
 import { PanelSummary } from './panel-summary'
@@ -26,7 +26,7 @@ export function PluginsPage() {
   const { t, i18n } = useTranslation()
   const lang = i18n.resolvedLanguage ?? 'ar'
   const qc = useQueryClient()
-  const platform = useIsPlatformAdmin()
+  const superAdmin = useIsSuperAdmin()
   const plugins = usePlugins()
   const file = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState<InstalledPlugin | null>(null)
@@ -63,7 +63,7 @@ export function PluginsPage() {
     }
   }
 
-  if (!platform) return <EmptyState icon={Puzzle} title={t('tenants.platform_only')} />
+  if (!superAdmin) return <EmptyState icon={Puzzle} title={t('common.super_admin_only')} />
   const error = readError ?? (install.error ?? toggle.error ?? remove.error ?? plugins.error ? message(install.error ?? toggle.error ?? remove.error ?? plugins.error) : null)
   const list = plugins.data ?? []
 

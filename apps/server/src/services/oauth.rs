@@ -91,7 +91,7 @@ async fn endpoints(p: &OAuthProvider) -> laravel::Result<Endpoints> {
 }
 
 /// Step 1: the provider URL for an app that wants to sign a user in.
-pub async fn start(id: &str, redirect_uri: &str, code_challenge: &str, app_state: Option<&str>, tenant: Option<i64>) -> laravel::Result<String> {
+pub async fn start(id: &str, redirect_uri: &str, code_challenge: &str, app_state: Option<&str>) -> laravel::Result<String> {
     let p = provider(id)?;
     if !p.redirect_allowed(redirect_uri) {
         return Err(laravel::abort_with(422, "redirect_uri is not one of this provider's redirect_uris"));
@@ -117,7 +117,7 @@ pub async fn start(id: &str, redirect_uri: &str, code_challenge: &str, app_state
     })
     .map_err(crate::http::error::core)?;
     let payload = json!({
-        "provider": p.id, "tenant": tenant, "redirect_uri": redirect_uri, "app_challenge": code_challenge,
+        "provider": p.id, "redirect_uri": redirect_uri, "app_challenge": code_challenge,
         "app_state": app_state, "nonce": nonce, "verifier": verifier,
     });
     challenges::put(STATE, &state, &payload, o::STATE_TTL_SECS).await?;
@@ -181,17 +181,16 @@ pub async fn callback(id: &str, query: &Map<String, Value>) -> laravel::Result<S
             }
         };
     }
-    let tenant = saved.get("tenant").and_then(Value::as_i64);
     let result = async {
         let p = provider(id)?;
         let identity = identify(&p, q("code"), &s("verifier"), &s("nonce")).await?;
-        user_for(&p, &identity, tenant).await
+        user_for(&p, &identity).await
     }
     .await;
     match result {
         Ok(user) => {
             let code = challenges::random_secret(32);
-            let payload = json!({ "user": user.id, "tenant": tenant, "app_challenge": s("app_challenge") });
+            let payload = json!({ "user": user.id, "app_challenge": s("app_challenge") });
             challenges::put(LOGIN, &code, &payload, o::LOGIN_CODE_TTL_SECS).await?;
             back(&[("code", &code)])
         }
@@ -273,13 +272,12 @@ async fn verify_id_token(token: &str, jwks_url: &str) -> laravel::Result<Map<Str
 }
 
 /// Finds the user linked to this identity, or creates one.
-async fn user_for(p: &OAuthProvider, id: &Identity, tenant: Option<i64>) -> laravel::Result<User> {
+async fn user_for(p: &OAuthProvider, id: &Identity) -> laravel::Result<User> {
     let pool = shared()?.pool();
     let linked: Option<i64> = sqlx::query_scalar(
         "UPDATE majan_user_identities SET last_used_at = now(), updated_at = now()
-         WHERE coalesce(tenant_id, 0) = coalesce($1, 0) AND provider = $2 AND subject = $3 RETURNING user_id",
+         WHERE provider = $1 AND subject = $2 RETURNING user_id",
     )
-    .bind(tenant)
     .bind(&p.id)
     .bind(&id.subject)
     .fetch_optional(pool)
@@ -287,7 +285,7 @@ async fn user_for(p: &OAuthProvider, id: &Identity, tenant: Option<i64>) -> lara
     .map_err(db)?;
     let user_id = match linked {
         Some(u) => u,
-        None if p.auto_create => create_user(p, id, tenant).await?,
+        None if p.auto_create => create_user(p, id).await?,
         None => return Err(laravel::abort_with(403, "sign-up with this provider is disabled")),
     };
     let user = User::find(user_id).await?.ok_or_else(|| laravel::abort_with(401, "user not found"))?;
@@ -297,15 +295,14 @@ async fn user_for(p: &OAuthProvider, id: &Identity, tenant: Option<i64>) -> lara
     Ok(user)
 }
 
-async fn create_user(p: &OAuthProvider, id: &Identity, tenant: Option<i64>) -> laravel::Result<i64> {
+async fn create_user(p: &OAuthProvider, id: &Identity) -> laravel::Result<i64> {
     let pool = shared()?.pool();
     let mut tx = pool.begin().await.map_err(db)?;
     // The email is kept as contact data when free; it never links to an existing account.
     let email = match &id.email {
         Some(e) => {
-            let taken: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE email = $1 AND coalesce(tenant_id, 0) = coalesce($2, 0))")
+            let taken: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE email = $1)")
                 .bind(e)
-                .bind(tenant)
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(db)?;
@@ -317,23 +314,21 @@ async fn create_user(p: &OAuthProvider, id: &Identity, tenant: Option<i64>) -> l
     let password = laravel::hash::make(&challenges::random_secret(32)).await?.as_str().to_owned();
     let name = id.name.clone().unwrap_or_else(|| format!("{} user", p.label.as_deref().unwrap_or(&p.id)));
     let user_id: i64 = sqlx::query_scalar(
-        "INSERT INTO users (name, email, password, role, tenant_id, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, now(), now()) RETURNING id",
+        "INSERT INTO users (name, email, password, role, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, now(), now()) RETURNING id",
     )
     .bind(name.chars().take(200).collect::<String>())
     .bind(&email)
     .bind(&password)
     .bind(&p.default_role)
-    .bind(tenant)
     .fetch_one(&mut *tx)
     .await
     .map_err(db)?;
     let inserted = sqlx::query(
-        "INSERT INTO majan_user_identities (user_id, tenant_id, provider, subject, email, last_used_at)
-         VALUES ($1, $2, $3, $4, $5, now()) ON CONFLICT DO NOTHING",
+        "INSERT INTO majan_user_identities (user_id, provider, subject, email, last_used_at)
+         VALUES ($1, $2, $3, $4, now()) ON CONFLICT DO NOTHING",
     )
     .bind(user_id)
-    .bind(tenant)
     .bind(&p.id)
     .bind(&id.subject)
     .bind(&id.email)
@@ -345,9 +340,8 @@ async fn create_user(p: &OAuthProvider, id: &Identity, tenant: Option<i64>) -> l
         // Another request linked this identity first: use that account.
         tx.rollback().await.map_err(db)?;
         return sqlx::query_scalar(
-            "SELECT user_id FROM majan_user_identities WHERE coalesce(tenant_id, 0) = coalesce($1, 0) AND provider = $2 AND subject = $3",
+            "SELECT user_id FROM majan_user_identities WHERE provider = $1 AND subject = $2",
         )
-        .bind(tenant)
         .bind(&p.id)
         .bind(&id.subject)
         .fetch_one(pool)
@@ -359,15 +353,11 @@ async fn create_user(p: &OAuthProvider, id: &Identity, tenant: Option<i64>) -> l
 }
 
 /// Step 3: the app trades the one-time code (and its PKCE verifier) for the user.
-pub async fn exchange(code: &str, verifier: &str, tenant: Option<i64>) -> laravel::Result<User> {
+pub async fn exchange(code: &str, verifier: &str) -> laravel::Result<User> {
     let invalid = || laravel::abort_with(401, "invalid or expired code");
     let saved = challenges::take(LOGIN, code).await?.ok_or_else(invalid)?;
     let challenge = saved.get("app_challenge").and_then(Value::as_str).unwrap_or_default();
     if !o::verifier_matches(verifier, challenge) {
-        return Err(invalid());
-    }
-    // A code minted in one tenant is not valid in another.
-    if saved.get("tenant").and_then(Value::as_i64) != tenant {
         return Err(invalid());
     }
     let user_id = saved.get("user").and_then(Value::as_i64).ok_or_else(invalid)?;

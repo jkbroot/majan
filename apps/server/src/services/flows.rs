@@ -48,127 +48,60 @@ fn now_secs() -> i64 {
 
 // ---- storage --------------------------------------------------------------
 
-/// A stored flow. `tenant` is its owner: `None` for base flows of the
-/// platform, `Some(t)` for a flow private to tenant `t`.
 #[derive(Debug, Clone)]
 pub struct FlowRecord {
     pub flow: Flow,
     pub secret: Option<String>,
-    pub tenant: Option<i64>,
 }
 
-fn record(r: &sqlx::postgres::PgRow) -> laravel::Result<FlowRecord> {
-    let def: sqlx::types::Json<Flow> = r.try_get("definition").map_err(db)?;
-    Ok(FlowRecord { flow: def.0, secret: r.try_get("secret").map_err(db)?, tenant: r.try_get("tenant_id").map_err(db)? })
-}
-
-/// Every flow of every owner (the scheduler and plugin checks).
 pub async fn load_all(engine: &Engine) -> laravel::Result<Vec<FlowRecord>> {
-    let rows = sqlx::query("SELECT definition, secret, tenant_id FROM majan_flows ORDER BY key").fetch_all(engine.pool()).await.map_err(db)?;
-    rows.iter().map(record).collect()
+    let rows = sqlx::query("SELECT definition, secret FROM majan_flows ORDER BY key").fetch_all(engine.pool()).await.map_err(db)?;
+    let mut out = Vec::new();
+    for r in rows {
+        let def: sqlx::types::Json<Flow> = r.try_get("definition").map_err(db)?;
+        out.push(FlowRecord { flow: def.0, secret: r.try_get("secret").map_err(db)? });
+    }
+    Ok(out)
 }
 
-/// Base flows plus the flows of `tenant`: what listens to that tenant's events.
-pub async fn load_for(engine: &Engine, tenant: Option<i64>) -> laravel::Result<Vec<FlowRecord>> {
-    let rows = sqlx::query("SELECT definition, secret, tenant_id FROM majan_flows WHERE tenant_id IS NULL OR tenant_id = $1 ORDER BY key")
-        .bind(tenant)
-        .fetch_all(engine.pool())
-        .await
-        .map_err(db)?;
-    rows.iter().map(record).collect()
-}
-
-/// The flow `key` of exactly this owner. Lookups always name the owner, so a
-/// base caller never reaches a private flow and a tenant never another's.
-pub async fn load_owned(engine: &Engine, key: &str, owner: Option<i64>) -> laravel::Result<Option<FlowRecord>> {
-    let row = sqlx::query("SELECT definition, secret, tenant_id FROM majan_flows WHERE key = $1 AND tenant_id IS NOT DISTINCT FROM $2")
-        .bind(key)
-        .bind(owner)
-        .fetch_optional(engine.pool())
-        .await
-        .map_err(db)?;
-    row.as_ref().map(record).transpose()
-}
-
-/// Operations a private flow may not use: they spend platform credentials.
-pub fn tenant_refusal(op: &Operation) -> Option<&'static str> {
-    match op {
-        Operation::SendEmail { .. } => Some("send_email"),
-        Operation::SendSms { .. } => Some("send_sms"),
-        Operation::SendWhatsapp { .. } => Some("send_whatsapp"),
-        Operation::Ai { .. } => Some("ai"),
-        _ => None,
+pub async fn load(engine: &Engine, key: &str) -> laravel::Result<Option<FlowRecord>> {
+    let row = sqlx::query("SELECT definition, secret FROM majan_flows WHERE key = $1").bind(key).fetch_optional(engine.pool()).await.map_err(db)?;
+    match row {
+        Some(r) => {
+            let def: sqlx::types::Json<Flow> = r.try_get("definition").map_err(db)?;
+            Ok(Some(FlowRecord { flow: def.0, secret: r.try_get("secret").map_err(db)? }))
+        }
+        None => Ok(None),
     }
 }
 
-/// Validates and stores a new version of a flow under `key` for `owner`.
-/// Plugin steps must name an installed plugin operation. A private key never
-/// equals a base key, and a new base key never equals a private one.
-pub async fn save(engine: &Engine, key: &str, owner: Option<i64>, mut flow: Flow) -> laravel::Result<Flow> {
+/// Validates and stores a new version of a flow under `key`. Plugin steps
+/// must name an installed plugin operation.
+pub async fn save(engine: &Engine, key: &str, mut flow: Flow) -> laravel::Result<Flow> {
     majan_core::ident::Ident::parse(key).map_err(crate::http::error::core)?;
     flow.id = key.to_owned();
-    // One save per key at a time, so the owner checks below hold until the write.
-    let mut tx = engine.pool().begin().await.map_err(db)?;
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('majan_flows:' || $1, 0))").bind(key).execute(&mut *tx).await.map_err(db)?;
-    let others: Vec<Option<i64>> = sqlx::query_scalar("SELECT tenant_id FROM majan_flows WHERE key = $1 AND tenant_id IS DISTINCT FROM $2")
-        .bind(key)
-        .bind(owner)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(db)?;
-    if owner.is_some() && others.contains(&None) {
-        return Err(laravel::abort_with(409, format!("`{key}` is a base flow; choose another key")));
-    }
-    if owner.is_none() && !others.is_empty() {
-        let tenants: Vec<String> = others.iter().flatten().map(|t| t.to_string()).collect();
-        return Err(laravel::abort_with(409, format!("tenants already use the key `{key}`: {}", tenants.join(", "))));
-    }
-    let current: Option<i32> = sqlx::query_scalar("SELECT version FROM majan_flows WHERE key = $1 AND tenant_id IS NOT DISTINCT FROM $2")
-        .bind(key)
-        .bind(owner)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+    let current: Option<i32> =
+        sqlx::query_scalar("SELECT version FROM majan_flows WHERE key = $1").bind(key).fetch_optional(engine.pool()).await.map_err(db)?;
     flow.version = current.map_or(1, |v| v as u32 + 1);
     flow.validate().map_err(crate::http::error::core)?;
     for node in flow.nodes.values() {
         if let Operation::Plugin { plugin, operation, .. } = &node.operation {
             super::plugins::require_operation(engine, plugin, operation).await?;
         }
-        if owner.is_some()
-            && let Some(op) = tenant_refusal(&node.operation)
-        {
-            return Err(laravel::abort_with(422, format!("the `{op}` step is not available to tenant flows")));
-        }
-    }
-    if owner.is_some()
-        && flow.run_as == flow::RunAs::FlowPolicy
-        && let Some(p) = &flow.policy
-    {
-        let known: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM majan_policies WHERE key = $1)")
-            .bind(p)
-            .fetch_one(engine.pool())
-            .await
-            .map_err(db)?;
-        if !known {
-            return Err(laravel::abort_with(422, format!("unknown policy `{p}`")));
-        }
     }
     let mut secret = [0u8; 24];
     rand::RngCore::fill_bytes(&mut rand::rng(), &mut secret);
     sqlx::query(
-        "INSERT INTO majan_flows (key, definition, version, secret, tenant_id, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, now(), now())
-         ON CONFLICT ((coalesce(tenant_id, 0)), key) DO UPDATE SET definition = $2, version = $3, updated_at = now()",
+        "INSERT INTO majan_flows (key, definition, version, secret, created_at, updated_at) VALUES ($1, $2, $3, $4, now(), now())
+         ON CONFLICT (key) DO UPDATE SET definition = $2, version = $3, updated_at = now()",
     )
     .bind(key)
     .bind(sqlx::types::Json(&flow))
     .bind(flow.version as i32)
     .bind(hex::encode(secret))
-    .bind(owner)
-    .execute(&mut *tx)
+    .execute(engine.pool())
     .await
     .map_err(db)?;
-    tx.commit().await.map_err(db)?;
     Ok(flow)
 }
 
@@ -191,8 +124,6 @@ pub struct StepLog {
 pub struct RunState {
     pub id: Option<i64>,
     pub flow: Flow,
-    /// Owner of the flow (`None`: base flow).
-    pub owner: Option<i64>,
     pub principal: Principal,
     pub depth: u8,
     pub ctx: Value,
@@ -206,17 +137,15 @@ pub struct RunState {
 }
 
 impl RunState {
-    pub fn new(flow: Flow, owner: Option<i64>, trigger: Value, principal: Principal, depth: u8) -> Self {
+    pub fn new(flow: Flow, trigger: Value, principal: Principal, depth: u8) -> Self {
         let ctx = json!({
             "$trigger": trigger,
             "$accountability": principal,
             "$vars": {},
             "$last": null,
-            // Shared installs: the tenant the run works in, restored on resume.
-            "$tenant": super::tenancy::scope(),
         });
         let current = Some(flow.start.clone());
-        Self { id: None, flow, owner, principal, depth, ctx, current, attempt: 0, steps: vec![], status: "running", waiting_for: None, resume_at: None, error: None }
+        Self { id: None, flow, principal, depth, ctx, current, attempt: 0, steps: vec![], status: "running", waiting_for: None, resume_at: None, error: None }
     }
 
     fn output(&self) -> Value {
@@ -232,8 +161,8 @@ fn clip(v: &Value) -> Value {
 
 async fn insert_run(engine: &Engine, s: &RunState) -> laravel::Result<i64> {
     sqlx::query_scalar(
-        "INSERT INTO majan_flow_runs (flow_key, flow_version, status, context, steps, current_node, depth, tenant_id, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now(), now()) RETURNING id",
+        "INSERT INTO majan_flow_runs (flow_key, flow_version, status, context, steps, current_node, depth, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now()) RETURNING id",
     )
     .bind(&s.flow.id)
     .bind(s.flow.version as i32)
@@ -242,7 +171,6 @@ async fn insert_run(engine: &Engine, s: &RunState) -> laravel::Result<i64> {
     .bind(sqlx::types::Json(&s.steps))
     .bind(&s.current)
     .bind(s.depth as i32)
-    .bind(s.owner)
     .fetch_one(engine.pool())
     .await
     .map_err(db)
@@ -274,15 +202,14 @@ async fn save_run(engine: &Engine, s: &RunState) -> laravel::Result<()> {
 /// Loads a stored run (to resume it). The flow definition is the stored latest;
 /// runs record the version they started with for auditing.
 pub async fn load_run(engine: &Engine, id: i64) -> laravel::Result<Option<RunState>> {
-    let row = sqlx::query("SELECT flow_key, tenant_id, context, steps, current_node, attempt, depth FROM majan_flow_runs WHERE id = $1")
+    let row = sqlx::query("SELECT flow_key, context, steps, current_node, attempt, depth FROM majan_flow_runs WHERE id = $1")
         .bind(id)
         .fetch_optional(engine.pool())
         .await
         .map_err(db)?;
     let Some(r) = row else { return Ok(None) };
     let key: String = r.try_get("flow_key").map_err(db)?;
-    let owner: Option<i64> = r.try_get("tenant_id").map_err(db)?;
-    let Some(rec) = load_owned(engine, &key, owner).await? else { return Ok(None) };
+    let Some(rec) = load(engine, &key).await? else { return Ok(None) };
     let ctx: sqlx::types::Json<Value> = r.try_get("context").map_err(db)?;
     let steps: sqlx::types::Json<Vec<StepLog>> = r.try_get("steps").map_err(db)?;
     let principal: Principal = serde_json::from_value(ctx.0.get("$accountability").cloned().unwrap_or(Value::Null)).unwrap_or(Principal::Public);
@@ -291,7 +218,6 @@ pub async fn load_run(engine: &Engine, id: i64) -> laravel::Result<Option<RunSta
     Ok(Some(RunState {
         id: Some(id),
         flow: rec.flow,
-        owner,
         principal,
         depth: depth.clamp(0, 255) as u8,
         ctx: ctx.0,
@@ -432,34 +358,12 @@ async fn notify_approvers(engine: &Engine, s: &RunState, op: &Operation) {
     };
     let result = async {
         let admins = notifications::policy_holders(engine, policy).await?;
-        let admins = confine(engine, admins, s).await?;
         notifications::send(engine, &admins, &n).await
     }
     .await;
     if let Err(e) = result {
         tracing::warn!(run = run_id, error = %e, "could not notify approvers");
     }
-}
-
-/// Admins a run may notify: a private flow reaches its tenant's admins only;
-/// a base flow working in a tenant reaches that tenant's admins and the
-/// platform's, never another tenant's.
-async fn confine(engine: &Engine, ids: Vec<i64>, s: &RunState) -> laravel::Result<Vec<i64>> {
-    let run_tenant = match s.owner {
-        Some(t) => Some(t),
-        None => serde_json::from_value::<Option<super::tenancy::Scope>>(s.ctx["$tenant"].clone()).ok().flatten().and_then(|sc| match sc {
-            super::tenancy::Scope::Tenant(t) => Some(t),
-            super::tenancy::Scope::Platform => None,
-        }),
-    };
-    let Some(t) = run_tenant else { return Ok(ids) };
-    sqlx::query_scalar("SELECT id FROM majan_admins WHERE id = ANY($1) AND (tenant_id = $2 OR (tenant_id IS NULL AND NOT $3))")
-        .bind(&ids)
-        .bind(t)
-        .bind(s.owner.is_some())
-        .fetch_all(engine.pool())
-        .await
-        .map_err(db)
 }
 
 /// Data access for a step: same permissions as the run's principal.
@@ -485,11 +389,6 @@ async fn run_step(engine: &Engine, s: &mut RunState, node_id: &str, op: &Operati
     let rendered = flow::render(&serde_json::to_value(op).map_err(|e| laravel::Error::msg(e.to_string()))?, &s.ctx);
     let op: Operation = serde_json::from_value(rendered).map_err(|e| laravel::abort_with(422, format!("step `{node_id}`: {e}")))?;
     let ok = |v: Value| Ok(Outcome::Done(StepResult::Ok(v)));
-    if s.owner.is_some()
-        && let Some(name) = tenant_refusal(&op)
-    {
-        return Err(laravel::abort_with(422, format!("the `{name}` step is not available to tenant flows")));
-    }
     match op {
         Operation::Condition { filter } => {
             let f = Filter::parse(&filter).map_err(crate::http::error::core)?;
@@ -550,7 +449,7 @@ async fn run_step(engine: &Engine, s: &mut RunState, node_id: &str, op: &Operati
                 } else {
                     serde_json::to_vec(&body).map_err(|e| laravel::Error::msg(e.to_string()))?
                 };
-                let secret = flow_secret(engine, &s.flow.id, s.owner).await?;
+                let secret = flow_secret(engine, &s.flow.id).await?;
                 let now = sqlx::types::chrono::Utc::now().timestamp();
                 // A header of the same name set in the step never travels with these.
                 headers.retain(|k, _| {
@@ -596,17 +495,17 @@ async fn run_step(engine: &Engine, s: &mut RunState, node_id: &str, op: &Operati
             Ok(Outcome::Pause { waiting_for: "delay", resume_at: Some(now_secs() + (ms / 1000) as i64), next })
         }
         Operation::WaitForApproval { .. } => Ok(Outcome::Pause { waiting_for: "approval", resume_at: None, next: None }),
-        Operation::RunFlow { flow: key, payload } => ok(run_inline(engine, &key, s.owner, json!({ "payload": payload }), s.principal.clone(), s.depth + 1).await?),
+        Operation::RunFlow { flow: key, payload } => ok(run_inline(engine, &key, json!({ "payload": payload }), s.principal.clone(), s.depth + 1).await?),
         Operation::ForEach { items, body_flow, concurrency } => {
             let items = items.as_array().cloned().unwrap_or_default();
             if items.len() > 1_000 {
                 return Err(laravel::abort_with(422, "for_each accepts at most 1000 items"));
             }
-            let (principal, depth, owner) = (s.principal.clone(), s.depth + 1, s.owner);
+            let (principal, depth) = (s.principal.clone(), s.depth + 1);
             let results: Vec<laravel::Result<Value>> = futures::stream::iter(items.into_iter().enumerate())
                 .map(|(i, item)| {
                     let (key, principal) = (body_flow.clone(), principal.clone());
-                    async move { run_inline(engine, &key, owner, json!({ "payload": item, "index": i }), principal, depth).await }
+                    async move { run_inline(engine, &key, json!({ "payload": item, "index": i }), principal, depth).await }
                 })
                 .buffered(concurrency.max(1) as usize)
                 .collect()
@@ -657,7 +556,6 @@ async fn run_step(engine: &Engine, s: &mut RunState, node_id: &str, op: &Operati
                 return Err(laravel::abort_with(422, "`message` is required"));
             }
             let recipients = notifications::resolve_recipients(engine, &admins).await?;
-            let recipients = confine(engine, recipients, s).await?;
             let sent = notifications::send(engine, &recipients, &n).await?;
             ok(json!({ "notified": sent }))
         }
@@ -708,10 +606,9 @@ enum Body {
 }
 
 /// The flow's own secret, which signs its requests.
-async fn flow_secret(engine: &Engine, key: &str, owner: Option<i64>) -> laravel::Result<String> {
-    let secret: Option<Option<String>> = sqlx::query_scalar("SELECT secret FROM majan_flows WHERE key = $1 AND tenant_id IS NOT DISTINCT FROM $2")
+async fn flow_secret(engine: &Engine, key: &str) -> laravel::Result<String> {
+    let secret: Option<Option<String>> = sqlx::query_scalar("SELECT secret FROM majan_flows WHERE key = $1")
         .bind(key)
-        .bind(owner)
         .fetch_optional(engine.pool())
         .await
         .map_err(db)?;
@@ -836,16 +733,15 @@ pub(crate) fn is_private(ip: IpAddr) -> bool {
 // ---- entry points ------------------------------------------------------------
 
 /// Runs a flow to completion inside the current request and returns its output.
-/// `owner` is the caller's owner: flows only call flows of the same owner.
-pub fn run_inline<'a>(engine: &'a Engine, key: &'a str, owner: Option<i64>, trigger: Value, principal: Principal, depth: u8) -> BoxFut<'a, laravel::Result<Value>> {
+pub fn run_inline<'a>(engine: &'a Engine, key: &'a str, trigger: Value, principal: Principal, depth: u8) -> BoxFut<'a, laravel::Result<Value>> {
     Box::pin(async move {
         if depth > MAX_DEPTH {
             return Err(laravel::abort_with(422, "flows are nested too deeply"));
         }
-        let rec = load_owned(engine, key, owner).await?.ok_or_else(|| laravel::abort_with(404, format!("unknown flow `{key}`")))?;
+        let rec = load(engine, key).await?.ok_or_else(|| laravel::abort_with(404, format!("unknown flow `{key}`")))?;
         let principal = effective_principal(&rec.flow, principal);
-        let mut s = RunState::new(rec.flow, rec.tenant, trigger, principal, depth);
-        pinned(rec.tenant, tracked(engine, &mut s, Mode::Inline)).await?;
+        let mut s = RunState::new(rec.flow, trigger, principal, depth);
+        tracked(engine, &mut s, Mode::Inline).await?;
         if s.status == "failed" {
             return Err(laravel::abort_with(422, s.error.unwrap_or_else(|| "flow failed".into())));
         }
@@ -862,24 +758,14 @@ fn effective_principal(flow: &Flow, triggered_by: Principal) -> Principal {
 }
 
 /// Starts a durable run in the background; returns its id immediately.
-/// Private flows always work inside their owner tenant, whatever the caller's scope.
-async fn pinned<T>(owner: Option<i64>, fut: impl Future<Output = T>) -> T {
-    match owner {
-        Some(t) => super::tenancy::with_scope(Some(super::tenancy::Scope::Tenant(t)), fut).await,
-        None => fut.await,
-    }
-}
-
-pub async fn start(engine: &Engine, rec: FlowRecord, trigger: Value, principal: Principal, depth: u8) -> laravel::Result<i64> {
-    let principal = effective_principal(&rec.flow, principal);
-    let owner = rec.tenant;
-    let mut s = pinned(owner, async { RunState::new(rec.flow, owner, trigger, principal, depth) }).await;
+pub async fn start(engine: &Engine, flow: Flow, trigger: Value, principal: Principal, depth: u8) -> laravel::Result<i64> {
+    let principal = effective_principal(&flow, principal);
+    let mut s = RunState::new(flow, trigger, principal, depth);
     let id = insert_run(engine, &s).await?;
     s.id = Some(id);
     let engine = engine.clone();
-    let scope = serde_json::from_value::<Option<super::tenancy::Scope>>(s.ctx["$tenant"].clone()).ok().flatten();
     task::background(async move {
-        if let Err(e) = super::tenancy::with_scope(scope, tracked(&engine, &mut s, Mode::Durable)).await {
+        if let Err(e) = tracked(&engine, &mut s, Mode::Durable).await {
             tracing::error!(error = %e, run = id, "flow run crashed");
         }
         Ok(())
@@ -898,12 +784,8 @@ pub async fn resume(engine: &Engine, id: i64, approval: Option<bool>) -> laravel
         }
     }
     let engine = engine.clone();
-    let scope = match s.owner {
-        Some(t) => Some(super::tenancy::Scope::Tenant(t)),
-        None => serde_json::from_value::<Option<super::tenancy::Scope>>(s.ctx["$tenant"].clone()).ok().flatten(),
-    };
     task::background(async move {
-        if let Err(e) = super::tenancy::with_scope(scope, tracked(&engine, &mut s, Mode::Durable)).await {
+        if let Err(e) = tracked(&engine, &mut s, Mode::Durable).await {
             tracing::error!(error = %e, run = id, "flow run crashed");
         }
         Ok(())
@@ -955,7 +837,7 @@ pub async fn before_write(
     if depth >= MAX_DEPTH || majan_core::schema::is_system_collection(collection) {
         return Ok(payload);
     }
-    let listening: Vec<_> = load_for(engine, super::tenancy::current_tenant())
+    let listening: Vec<_> = load_all(engine)
         .await?
         .into_iter()
         .filter(|r| listens(&r.flow, collection, action, true))
@@ -970,11 +852,10 @@ pub async fn before_write(
         None => Map::new(),
     };
     for rec in listening {
-        let trigger = json!({ "event": event_name(action), "collection": collection, "key": key, "payload": payload, "tenant": super::tenancy::current_tenant() });
+        let trigger = json!({ "event": event_name(action), "collection": collection, "key": key, "payload": payload });
         let principal = effective_principal(&rec.flow, principal.clone());
-        let owner = rec.tenant;
-        let mut s = RunState::new(rec.flow, owner, trigger, principal, depth + 1);
-        pinned(owner, tracked(engine, &mut s, Mode::Inline)).await?;
+        let mut s = RunState::new(rec.flow, trigger, principal, depth + 1);
+        tracked(engine, &mut s, Mode::Inline).await?;
         if s.status == "failed" {
             return Err(laravel::abort_with(422, s.error.unwrap_or_else(|| "rejected by a flow".into())));
         }
@@ -998,7 +879,7 @@ pub async fn after_write(engine: &Engine, principal: &Principal, collection: &st
     if depth >= MAX_DEPTH || majan_core::schema::is_system_collection(collection) {
         return;
     }
-    let flows = match load_for(engine, super::tenancy::current_tenant()).await {
+    let flows = match load_all(engine).await {
         Ok(f) => f,
         Err(e) => return tracing::error!(error = %e, "could not load flows"),
     };
@@ -1018,8 +899,8 @@ pub async fn after_write(engine: &Engine, principal: &Principal, collection: &st
         }
     }
     for rec in listening {
-        let trigger = json!({ "event": event_name(action), "collection": collection, "key": key, "payload": payload, "tenant": super::tenancy::current_tenant() });
-        if let Err(e) = start(engine, rec, trigger, principal.clone(), depth + 1).await {
+        let trigger = json!({ "event": event_name(action), "collection": collection, "key": key, "payload": payload });
+        if let Err(e) = start(engine, rec.flow, trigger, principal.clone(), depth + 1).await {
             tracing::error!(error = %e, "could not start event flow");
         }
     }
@@ -1029,38 +910,26 @@ pub async fn after_write(engine: &Engine, principal: &Principal, collection: &st
 /// delays, and recovers runs left "running" by a crashed process.
 pub async fn tick(engine: &Engine) -> laravel::Result<()> {
     let minute = now_secs() / 60 * 60;
-    // Private schedules of inactive tenants wait until the tenant is active again.
-    let active: Vec<i64> = sqlx::query_scalar("SELECT id FROM majan_tenants WHERE active").fetch_all(engine.pool()).await.map_err(db)?;
     for rec in load_all(engine).await? {
         let Trigger::Schedule { cron, .. } = &rec.flow.trigger else { continue };
         if !rec.flow.active || !flow::Cron::parse(cron).is_ok_and(|c| c.is_due(minute)) {
             continue;
         }
-        if rec.tenant.is_some_and(|t| !active.contains(&t)) {
-            continue;
-        }
         // One run per flow per minute, even with several schedulers.
         let fresh: bool = sqlx::query_scalar(
-            "SELECT NOT EXISTS (SELECT 1 FROM majan_flow_runs WHERE flow_key = $1 AND tenant_id IS NOT DISTINCT FROM $3
-               AND created_at >= to_timestamp($2::bigint) AND context->'$trigger'->>'type' = 'schedule')",
+            "SELECT NOT EXISTS (SELECT 1 FROM majan_flow_runs WHERE flow_key = $1 AND created_at >= to_timestamp($2::bigint)
+               AND context->'$trigger'->>'type' = 'schedule')",
         )
         .bind(&rec.flow.id)
         .bind(minute)
-        .bind(rec.tenant)
         .fetch_one(engine.pool())
         .await
         .map_err(db)?;
         if fresh {
-            // Base schedules are platform work and choose tenants in their
-            // steps; private ones are pinned to their tenant by `start`.
-            let scope = super::tenancy::shared().then_some(super::tenancy::Scope::Platform);
-            super::tenancy::with_scope(scope, start(engine, rec, json!({ "type": "schedule", "at": minute }), Principal::Public, 0)).await?;
+            start(engine, rec.flow, json!({ "type": "schedule", "at": minute }), Principal::Public, 0).await?;
         }
     }
-    let due: Vec<i64> = sqlx::query_scalar(
-        "SELECT id FROM majan_flow_runs WHERE status = 'waiting' AND waiting_for = 'delay' AND resume_at <= now()
-           AND (tenant_id IS NULL OR tenant_id IN (SELECT id FROM majan_tenants WHERE active)) LIMIT 200",
-    )
+    let due: Vec<i64> = sqlx::query_scalar("SELECT id FROM majan_flow_runs WHERE status = 'waiting' AND waiting_for = 'delay' AND resume_at <= now() LIMIT 200")
         .fetch_all(engine.pool())
         .await
         .map_err(db)?;
@@ -1071,8 +940,7 @@ pub async fn tick(engine: &Engine) -> laravel::Result<()> {
     }
     let stale: Vec<i64> = sqlx::query_scalar(
         "UPDATE majan_flow_runs SET updated_at = now() WHERE id IN (
-           SELECT id FROM majan_flow_runs WHERE status = 'running' AND updated_at < now() - interval '5 minutes'
-             AND (tenant_id IS NULL OR tenant_id IN (SELECT id FROM majan_tenants WHERE active)) LIMIT 50
+           SELECT id FROM majan_flow_runs WHERE status = 'running' AND updated_at < now() - interval '5 minutes' LIMIT 50
          ) RETURNING id",
     )
     .fetch_all(engine.pool())
@@ -1086,23 +954,7 @@ pub async fn tick(engine: &Engine) -> laravel::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Operation, is_private, tenant_refusal};
-    use serde_json::json;
-
-    #[test]
-    fn tenant_flows_refuse_steps_that_spend_platform_credentials() {
-        let refused = [
-            json!({"op": "send_email", "to": "a@b.c", "subject": "s", "body": "b"}),
-            json!({"op": "send_sms", "to": "+966500000000", "body": "b"}),
-            json!({"op": "ai", "prompt": "p"}),
-        ];
-        for op in refused {
-            let op: Operation = serde_json::from_value(op).expect("operation");
-            assert!(tenant_refusal(&op).is_some());
-        }
-        let log: Operation = serde_json::from_value(json!({"op": "log", "message": "m"})).expect("operation");
-        assert!(tenant_refusal(&log).is_none());
-    }
+    use super::is_private;
 
     #[test]
     fn private_addresses_include_mapped_and_nat64_forms() {

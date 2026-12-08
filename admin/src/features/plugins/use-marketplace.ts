@@ -1,9 +1,9 @@
 // Plugin marketplace: a signed remote index of plugins, each version pinned by
-// sha256. Listing, checking one version and installing are platform-only.
+// sha256. Listing, checking one version and installing are for super admins only.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { api, ApiError } from '@/lib/api'
+import { useIsSuperAdmin } from '@/providers/auth'
 
 import type { PluginPanel } from './use-plugins'
 
@@ -58,11 +58,11 @@ const path = (id: string, version: string) => `/admin/marketplace/${encodeURICom
 const fetchIndex = (refresh?: boolean) => api.get<Marketplace>('/admin/marketplace', refresh ? { refresh: 1 } : undefined)
 
 export function useMarketplace() {
-  const platform = useIsPlatformAdmin()
+  const superAdmin = useIsSuperAdmin()
   return useQuery({
     queryKey: ['marketplace'],
     queryFn: () => fetchIndex(),
-    enabled: platform,
+    enabled: superAdmin,
     // Index failures are answered at once; retrying only delays the message.
     retry: false,
     staleTime: 60_000,

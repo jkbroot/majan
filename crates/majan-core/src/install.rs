@@ -9,7 +9,6 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{CoreError, CoreResult};
-use crate::tenancy::{TenancyMode, TenantResolution};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -62,10 +61,6 @@ pub struct ExternalJwt {
     /// Create an Majan user on first sight of a new id.
     #[serde(default = "yes")]
     pub auto_create: bool,
-    /// Claim holding the tenant slug. Required in multi-tenant installs: a
-    /// token is accepted only for the tenant it names.
-    #[serde(default)]
-    pub tenant_claim: Option<String>,
 }
 
 fn claim_sub() -> String {
@@ -123,13 +118,10 @@ impl ExternalJwt {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct InstallProfile {
     pub project_name: String,
-    #[serde(default)]
-    pub tenancy: TenancyMode,
-    #[serde(default)]
-    pub tenant_resolution: TenantResolution,
-    /// Required for subdomain resolution, e.g. "example.com".
-    #[serde(default)]
-    pub base_domain: Option<String>,
+    /// Only for refusing profiles written for the multi-tenant versions:
+    /// absent or `single`.
+    #[serde(default, skip_serializing)]
+    pub tenancy: Option<String>,
     #[serde(default = "default_locales")]
     pub locales: Vec<String>,
     #[serde(default = "default_locale")]
@@ -185,28 +177,23 @@ impl InstallProfile {
                 "default_locale must be one of locales".into(),
             ));
         }
-        if self.tenant_resolution == TenantResolution::Path && self.tenancy != TenancyMode::Single {
-            return Err(CoreError::InvalidConfig(
-                "tenant_resolution = \"path\" is not available yet; use \"header\" or \"subdomain\"".into(),
-            ));
-        }
-        if self.tenancy != TenancyMode::Single
-            && self.tenant_resolution == TenantResolution::Subdomain
-            && self.base_domain.is_none()
-        {
-            return Err(CoreError::InvalidConfig(
-                "subdomain tenancy needs base_domain".into(),
-            ));
-        }
-        Ok(())
+        check_tenancy(self.tenancy.as_deref())
     }
 
     pub fn has(&self, f: Feature) -> bool {
         self.features.contains(&f)
     }
+}
 
-    pub fn is_multi_tenant(&self) -> bool {
-        self.tenancy != TenancyMode::Single
+/// The message for a profile that asks for tenants.
+pub const TENANCY_REMOVED: &str =
+    "multi-tenancy was removed from this version; use the multi-tenant branch";
+
+/// Refuses a `tenancy` setting other than `single`.
+pub fn check_tenancy(tenancy: Option<&str>) -> CoreResult<()> {
+    match tenancy {
+        None | Some("single") => Ok(()),
+        Some(_) => Err(CoreError::InvalidConfig(TENANCY_REMOVED.into())),
     }
 }
 
@@ -217,11 +204,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_are_arabic_first_single_tenant() {
+    fn defaults_are_arabic_first() {
         let p: InstallProfile = serde_json::from_value(json!({"project_name": "Shop"})).unwrap();
         assert!(p.validate().is_ok());
         assert_eq!(p.default_locale, "ar");
-        assert!(!p.is_multi_tenant());
         assert!(p.has(Feature::Dashboards));
     }
 
@@ -260,24 +246,18 @@ mod tests {
     }
 
     #[test]
-    fn subdomain_tenancy_requires_base_domain() {
-        let p: InstallProfile =
-            serde_json::from_value(json!({"project_name": "S", "tenancy": "shared_database"}))
-                .unwrap();
-        assert!(p.validate().is_err());
-    }
-
-    #[test]
-    fn unimplemented_tenancy_modes_are_refused() {
-        let mut p: InstallProfile =
-            serde_json::from_value(json!({"project_name": "Shop"})).unwrap();
-        p.tenancy = TenancyMode::SchemaPerTenant;
-        p.tenant_resolution = TenantResolution::Header;
-        assert!(p.validate().is_ok());
-        p.tenancy = TenancyMode::SharedDatabase;
-        p.tenant_resolution = TenantResolution::Header;
-        assert!(p.validate().is_ok());
-        p.tenant_resolution = TenantResolution::Path;
-        assert!(p.validate().is_err());
+    fn only_single_tenancy_is_accepted() {
+        let p = |v: serde_json::Value| serde_json::from_value::<InstallProfile>(v).unwrap();
+        assert!(p(json!({"project_name": "S", "tenancy": "single"})).validate().is_ok());
+        // Keys of older profiles are ignored.
+        assert!(
+            p(json!({"project_name": "S", "tenant_resolution": "header", "base_domain": "example.com"}))
+                .validate()
+                .is_ok()
+        );
+        for mode in ["shared_database", "schema_per_tenant"] {
+            let err = p(json!({"project_name": "S", "tenancy": mode})).validate().unwrap_err();
+            assert!(err.to_string().contains(TENANCY_REMOVED), "{err}");
+        }
     }
 }

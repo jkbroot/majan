@@ -4,15 +4,14 @@
 //!
 //! - Off unless the `oidc_provider` security setting is on and `APP_URL` is
 //!   set; the issuer is `APP_URL`.
-//! - Clients are registered by platform admins. A confidential client keeps
+//! - Clients are registered by super admins. A confidential client keeps
 //!   only a hash of its secret and must present it; every client must use
-//!   PKCE S256. In shared tenancy a client belongs to one tenant, and only
-//!   that tenant's app users can approve it.
+//!   PKCE S256.
 //! - `authorize` parks the request; the app panel (`/app/oidc`) signs the
 //!   person in and asks for consent; the decision returns a single-use code
 //!   bound to the client, redirect URI, PKCE challenge, nonce and person.
 //! - Access tokens (prefix `mjo_`, hashed) only read `userinfo`, which
-//!   re-checks the account and tenant on every call. ID tokens are ES256.
+//!   re-checks the account on every call. ID tokens are ES256.
 
 use std::collections::HashMap;
 
@@ -189,33 +188,31 @@ struct Client {
     name: String,
     secret_hash: Option<String>,
     redirect_uris: Vec<String>,
-    tenant_id: Option<i64>,
     trusted: bool,
 }
 
-type ClientRow = (String, String, Option<String>, Vec<String>, Option<i64>, bool);
+type ClientRow = (String, String, Option<String>, Vec<String>, bool);
 
 async fn client(engine: &Engine, client_id: &str) -> laravel::Result<Option<Client>> {
     if client_id.is_empty() || client_id.len() > 64 {
         return Ok(None);
     }
     let row: Option<ClientRow> = sqlx::query_as(
-        "SELECT client_id, name, secret_hash, redirect_uris, tenant_id, trusted FROM majan_oidc_clients WHERE client_id = $1",
+        "SELECT client_id, name, secret_hash, redirect_uris, trusted FROM majan_oidc_clients WHERE client_id = $1",
     )
     .bind(client_id)
     .fetch_optional(engine.pool())
     .await
     .map_err(db)?;
-    Ok(row.map(
-        |(client_id, name, secret_hash, redirect_uris, tenant_id, trusted)| Client {
+    Ok(
+        row.map(|(client_id, name, secret_hash, redirect_uris, trusted)| Client {
             client_id,
             name,
             secret_hash,
             redirect_uris,
-            tenant_id,
             trusted,
-        },
-    ))
+        }),
+    )
 }
 
 /// `GET /admin/oidc/clients`
@@ -223,8 +220,8 @@ pub async fn clients(engine: &Engine) -> laravel::Result<Value> {
     let row: (sqlx::types::Json<Value>,) = sqlx::query_as(
         "SELECT COALESCE(json_agg(c ORDER BY c.id), '[]'::json) FROM (
            SELECT c.id, c.client_id, c.name, c.redirect_uris, c.trusted, c.secret_hash IS NOT NULL AS confidential,
-                  c.created_at, c.last_used_at, t.slug AS tenant
-           FROM majan_oidc_clients c LEFT JOIN majan_tenants t ON t.id = c.tenant_id) c",
+                  c.created_at, c.last_used_at
+           FROM majan_oidc_clients c) c",
     )
     .fetch_one(engine.pool())
     .await
@@ -241,41 +238,21 @@ pub struct NewClient {
     confidential: bool,
     #[serde(default)]
     trusted: bool,
-    /// The tenant's slug; required in shared tenancy.
-    #[serde(default)]
-    tenant: Option<String>,
 }
 
 /// Registers a client; the secret (confidential clients) is shown once.
 pub async fn create_client(engine: &Engine, admin: &Admin, c: NewClient, ip: Option<String>) -> laravel::Result<Value> {
     rules::check_client(&c.name, &c.redirect_uris).map_err(|m| laravel::abort_with(422, m))?;
-    let tenant_id = if super::tenancy::shared() {
-        let profile = super::profile::load()?;
-        if profile.tenant_resolution == majan_core::tenancy::TenantResolution::Path {
-            laravel::abort!(422, "sign-in apps need tenant_resolution = \"header\" or \"subdomain\"");
-        }
-        let slug = c.tenant.as_deref().map(str::trim).filter(|s| !s.is_empty());
-        let slug = slug.ok_or_else(|| laravel::abort_with(422, "choose the tenant whose users sign in"))?;
-        let id: Option<i64> = sqlx::query_scalar("SELECT id FROM majan_tenants WHERE slug = $1")
-            .bind(slug)
-            .fetch_optional(engine.pool())
-            .await
-            .map_err(db)?;
-        Some(id.ok_or_else(|| laravel::abort_with(422, "unknown tenant"))?)
-    } else {
-        None
-    };
     let client_id = format!("mjc_{}", challenges::random_secret(12));
     let secret = c.confidential.then(|| format!("mjs_{}", challenges::random_secret(32)));
     sqlx::query(
-        "INSERT INTO majan_oidc_clients (client_id, name, secret_hash, redirect_uris, tenant_id, trusted, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+        "INSERT INTO majan_oidc_clients (client_id, name, secret_hash, redirect_uris, trusted, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(&client_id)
     .bind(c.name.trim())
     .bind(secret.as_deref().map(hash))
     .bind(&c.redirect_uris)
-    .bind(tenant_id)
     .bind(c.trusted)
     .bind(admin.id)
     .execute(engine.pool())
@@ -286,7 +263,7 @@ pub async fn create_client(engine: &Engine, admin: &Admin, c: NewClient, ip: Opt
         format!("admin:{}", admin.id),
         "oidc_client_create",
         ip,
-        json!({ "client_id": client_id, "name": c.name.trim(), "redirect_uris": c.redirect_uris, "trusted": c.trusted, "tenant_id": tenant_id }),
+        json!({ "client_id": client_id, "name": c.name.trim(), "redirect_uris": c.redirect_uris, "trusted": c.trusted }),
     )
     .await;
     Ok(json!({ "client_id": client_id, "client_secret": secret, "issuer": issuer() }))
@@ -336,40 +313,6 @@ fn error_redirect(iss: &str, uri: &str, state: Option<&str>, error: &str, descri
         pairs.push(("state", s));
     }
     with_query(uri, &pairs)
-}
-
-/// Where the consent page lives: the panel on the tenant's own address in
-/// subdomain tenancy (its domain, or `slug.base_domain`), else on `APP_URL`.
-async fn consent_url(engine: &Engine, iss: &str, tenant: Option<i64>, id: &str) -> laravel::Result<String> {
-    let mut base = iss.to_owned();
-    if let Some(t) = tenant
-        && let Ok(profile) = super::profile::load()
-        && profile.tenant_resolution == majan_core::tenancy::TenantResolution::Subdomain
-    {
-        let (slug, domain): (String, Option<String>) =
-            sqlx::query_as("SELECT slug, domain FROM majan_tenants WHERE id = $1")
-                .bind(t)
-                .fetch_one(engine.pool())
-                .await
-                .map_err(db)?;
-        let host = domain.unwrap_or_else(|| format!("{slug}.{}", profile.base_domain.clone().unwrap_or_default()));
-        if let Ok(mut u) = url::Url::parse(iss)
-            && u.set_host(Some(&host)).is_ok()
-        {
-            base = u.as_str().trim_end_matches('/').to_owned();
-        }
-    }
-    Ok(format!("{base}/app/oidc?request={id}"))
-}
-
-async fn tenant_active(engine: &Engine, tenant: Option<i64>) -> laravel::Result<bool> {
-    let Some(t) = tenant else { return Ok(true) };
-    let ok: Option<bool> = sqlx::query_scalar("SELECT active FROM majan_tenants WHERE id = $1")
-        .bind(t)
-        .fetch_optional(engine.pool())
-        .await
-        .map_err(db)?;
-    Ok(ok == Some(true))
 }
 
 /// `GET /oidc/authorize`
@@ -437,9 +380,6 @@ pub async fn authorize(engine: &Engine, q: &HashMap<String, String>) -> laravel:
         // There is no session here to sign in silently with.
         return fail("login_required", "the person must sign in");
     }
-    if !tenant_active(engine, client.tenant_id).await? {
-        return fail("unauthorized_client", "this app is not available");
-    }
     let id = challenges::random_secret(24);
     let payload = json!({
         "client_id": client.client_id,
@@ -451,16 +391,13 @@ pub async fn authorize(engine: &Engine, q: &HashMap<String, String>) -> laravel:
         "scopes": scopes,
         "state": state,
         "nonce": nonce,
-        "tenant_id": client.tenant_id,
     });
     challenges::put(CONSENT, &id, &payload, rules::CONSENT_TTL_SECS).await?;
-    Ok(Authorize::Consent(
-        consent_url(engine, &iss, client.tenant_id, &id).await?,
-    ))
+    Ok(Authorize::Consent(format!("{iss}/app/oidc?request={id}")))
 }
 
 /// What the consent page shows (before sign-in too): which app, where the
-/// answer goes, what it learns, and the tenant to sign in to.
+/// answer goes and what it learns.
 pub async fn consent_info(engine: &Engine, id: &str) -> laravel::Result<Value> {
     require_enabled(engine).await?;
     let p = challenges::peek(CONSENT, id)
@@ -471,21 +408,12 @@ pub async fn consent_info(engine: &Engine, id: &str) -> laravel::Result<Value> {
         .ok()
         .and_then(|u| u.host_str().map(str::to_owned))
         .unwrap_or_default();
-    let tenant: Option<String> = match p["tenant_id"].as_i64() {
-        Some(t) => sqlx::query_scalar("SELECT slug FROM majan_tenants WHERE id = $1")
-            .bind(t)
-            .fetch_optional(engine.pool())
-            .await
-            .map_err(db)?,
-        None => None,
-    };
     Ok(json!({
         "client_name": p["client_name"],
         "redirect_host": host,
         "scopes": p["scopes"],
         "trusted": p["trusted"],
         "login": p["login"],
-        "tenant": tenant,
     }))
 }
 
@@ -498,14 +426,6 @@ pub async fn decide(
     ip: Option<String>,
 ) -> laravel::Result<String> {
     let iss = require_enabled(engine).await?;
-    let p = challenges::peek(CONSENT, id)
-        .await?
-        .ok_or_else(|| laravel::abort_with(404, "this request expired; start again from the app"))?;
-    // The app belongs to one tenant: only its users can approve. Checked
-    // before the request is used up, so a wrong account can switch.
-    if p["tenant_id"].as_i64() != user.tenant_id {
-        laravel::abort!(403, "this app signs in people of another workspace");
-    }
     let p = challenges::take(CONSENT, id)
         .await?
         .ok_or_else(|| laravel::abort_with(404, "this request expired; start again from the app"))?;
@@ -531,7 +451,6 @@ pub async fn decide(
             "scopes": p["scopes"],
             "nonce": p["nonce"],
             "user_id": user.id,
-            "tenant_id": user.tenant_id,
         }),
         rules::CODE_TTL_SECS,
     )
@@ -553,30 +472,27 @@ pub async fn decide(
 
 // ---- tokens ----------------------------------------------------------------------
 
-type PersonRow = (i64, String, Option<String>, bool, Option<String>, Option<i64>);
+type PersonRow = (i64, String, Option<String>, bool, Option<String>);
 
-/// The account behind a code or token, while it may still sign in: active,
-/// not waiting for its email confirmation, in the same (active) tenant.
-async fn person(engine: &Engine, user_id: i64, tenant: Option<i64>) -> laravel::Result<Option<Person>> {
+/// The account behind a code or token, while it may still sign in: active
+/// and not waiting for its email confirmation.
+async fn person(engine: &Engine, user_id: i64) -> laravel::Result<Option<Person>> {
     let row: Option<PersonRow> = sqlx::query_as(
-        "SELECT u.id, u.name, u.email, u.email_verified_at IS NOT NULL, u.phone, u.tenant_id
-         FROM users u LEFT JOIN majan_tenants t ON t.id = u.tenant_id
-         WHERE u.id = $1 AND u.active AND NOT COALESCE(u.signup_pending, false)
-           AND (u.tenant_id IS NULL OR t.active)",
+        "SELECT u.id, u.name, u.email, u.email_verified_at IS NOT NULL, u.phone
+         FROM users u
+         WHERE u.id = $1 AND u.active AND NOT COALESCE(u.signup_pending, false)",
     )
     .bind(user_id)
     .fetch_optional(engine.pool())
     .await
     .map_err(db)?;
-    Ok(row
-        .filter(|r| r.5 == tenant)
-        .map(|(id, name, email, email_verified, phone, _)| Person {
-            id,
-            name: Some(name),
-            email,
-            email_verified,
-            phone,
-        }))
+    Ok(row.map(|(id, name, email, email_verified, phone)| Person {
+        id,
+        name: Some(name),
+        email,
+        email_verified,
+        phone,
+    }))
 }
 
 fn scopes_of(v: &Value) -> Vec<&'static str> {
@@ -661,9 +577,8 @@ pub async fn token(
             "the code verifier does not match",
         ));
     }
-    let tenant = c["tenant_id"].as_i64();
     let user_id = c["user_id"].as_i64().unwrap_or_default();
-    let Some(person) = person(engine, user_id, tenant).await.map_err(internal)? else {
+    let Some(person) = person(engine, user_id).await.map_err(internal)? else {
         return Err(OAuthError::new(
             400,
             "invalid_grant",
@@ -673,13 +588,12 @@ pub async fn token(
     let scopes = scopes_of(&c["scopes"]);
     let access = format!("{}{}", rules::ACCESS_PREFIX, challenges::random_secret(32));
     sqlx::query(
-        "INSERT INTO majan_oidc_tokens (token_hash, client_id, user_id, tenant_id, scope, expires_at)
-         VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))",
+        "INSERT INTO majan_oidc_tokens (token_hash, client_id, user_id, scope, expires_at)
+         VALUES ($1, $2, $3, $4, now() + make_interval(secs => $5))",
     )
     .bind(hash(&access))
     .bind(&client.client_id)
     .bind(person.id)
-    .bind(tenant)
     .bind(scopes.join(" "))
     .bind(rules::ACCESS_TTL_SECS as f64)
     .execute(engine.pool())
@@ -711,17 +625,16 @@ pub async fn userinfo(engine: &Engine, bearer: Option<&str>) -> laravel::Result<
     let Some(token) = bearer.filter(|t| t.starts_with(rules::ACCESS_PREFIX) && t.len() < 200) else {
         return Ok(None);
     };
-    let row: Option<(i64, Option<i64>, String)> = sqlx::query_as(
-        "SELECT user_id, tenant_id, scope FROM majan_oidc_tokens WHERE token_hash = $1 AND expires_at > now()",
-    )
-    .bind(hash(token))
-    .fetch_optional(engine.pool())
-    .await
-    .map_err(db)?;
-    let Some((user_id, tenant, scope)) = row else {
+    let row: Option<(i64, String)> =
+        sqlx::query_as("SELECT user_id, scope FROM majan_oidc_tokens WHERE token_hash = $1 AND expires_at > now()")
+            .bind(hash(token))
+            .fetch_optional(engine.pool())
+            .await
+            .map_err(db)?;
+    let Some((user_id, scope)) = row else {
         return Ok(None);
     };
-    let Some(person) = person(engine, user_id, tenant).await? else {
+    let Some(person) = person(engine, user_id).await? else {
         return Ok(None);
     };
     let scopes: Vec<&str> = rules::SCOPES

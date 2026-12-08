@@ -57,11 +57,10 @@ pub async fn remove_account(
     Ok(n > 0)
 }
 
-/// Whether app user `id` exists inside `tenant` (any tenant when `None`).
-async fn visible(engine: &Engine, id: i64, tenant: Option<i64>) -> laravel::Result<bool> {
-    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE id = $1 AND ($2::bigint IS NULL OR tenant_id = $2))")
+/// Whether app user `id` exists.
+async fn visible(engine: &Engine, id: i64) -> laravel::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE id = $1)")
         .bind(id)
-        .bind(tenant)
         .fetch_one(engine.pool())
         .await
         .map_err(db)
@@ -82,10 +81,10 @@ async fn rows<'q>(
     Ok(v.unwrap_or_else(|| json!([])))
 }
 
-/// Everything Majan keeps about app user `id`, or `None` when the user is
-/// not inside `tenant`.
-pub async fn export(engine: &Engine, id: i64, tenant: Option<i64>) -> laravel::Result<Option<Value>> {
-    if !visible(engine, id, tenant).await? {
+/// Everything Majan keeps about app user `id`, or `None` when there is no
+/// such user.
+pub async fn export(engine: &Engine, id: i64) -> laravel::Result<Option<Value>> {
+    if !visible(engine, id).await? {
         return Ok(None);
     }
     let actor = format!("user:{id}");
@@ -97,7 +96,7 @@ pub async fn export(engine: &Engine, id: i64, tenant: Option<i64>) -> laravel::R
         rows(engine, sql, move |q| q.bind(actor).bind(LOG_ROWS))
     };
     let account = owned(
-        "SELECT id, name, email, email_verified_at, phone, role, active, tenant_id, external_id,
+        "SELECT id, name, email, email_verified_at, phone, role, active, external_id,
                 signup_pending, created_at, updated_at
          FROM users WHERE id = $1",
     )
@@ -137,36 +136,29 @@ pub async fn export(engine: &Engine, id: i64, tenant: Option<i64>) -> laravel::R
     })))
 }
 
-/// Erases app user `id` inside `tenant`: the account and what is tied to
+/// Erases app user `id`: the account and what is tied to
 /// it, and the person in the logs. Returns false when there is no such user.
-pub async fn forget(engine: &Engine, id: i64, tenant: Option<i64>) -> laravel::Result<bool> {
+pub async fn forget(engine: &Engine, id: i64) -> laravel::Result<bool> {
     let mut tx = engine.pool().begin().await.map_err(db)?;
-    let Some(row) = sqlx::query(
-        "SELECT email, phone, tenant_id FROM users WHERE id = $1 AND ($2::bigint IS NULL OR tenant_id = $2) FOR UPDATE",
-    )
-    .bind(id)
-    .bind(tenant)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(db)?
+    let Some(row) = sqlx::query("SELECT email, phone FROM users WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
     else {
         return Ok(false);
     };
     let email: Option<String> = row.try_get("email").map_err(db)?;
     let phone: Option<String> = row.try_get("phone").map_err(db)?;
-    let user_tenant: Option<i64> = row.try_get("tenant_id").map_err(db)?;
     let actor = format!("user:{id}");
 
     // Codes sent to the person's address or phone.
     if let Some(email) = &email {
-        sqlx::query(
-            "DELETE FROM majan_email_challenges WHERE lower(email) = lower($1) AND tenant_id IS NOT DISTINCT FROM $2",
-        )
-        .bind(email)
-        .bind(user_tenant)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
+        sqlx::query("DELETE FROM majan_email_challenges WHERE lower(email) = lower($1)")
+            .bind(email)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
     }
     if let Some(phone) = &phone {
         sqlx::query("DELETE FROM majan_otp_challenges WHERE phone = $1")

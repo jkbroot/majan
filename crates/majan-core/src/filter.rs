@@ -5,7 +5,7 @@
 //! ```
 //!
 //! Permission rules may use variables that are resolved per request:
-//! `$CURRENT_USER`, `$CURRENT_ROLE`, `$CURRENT_TENANT`, `$NOW`.
+//! `$CURRENT_USER`, `$CURRENT_ROLE`, `$NOW`.
 
 use serde_json::{Map, Value};
 
@@ -220,7 +220,6 @@ impl Filter {
 pub struct Variables {
     pub current_user: Option<i64>,
     pub current_role: Option<String>,
-    pub current_tenant: Option<i64>,
     pub now: Option<String>,
 }
 
@@ -230,7 +229,6 @@ impl Variables {
             Value::String(s) => match s.as_str() {
                 "$CURRENT_USER" => self.current_user.map_or(Value::Null, Value::from),
                 "$CURRENT_ROLE" => self.current_role.clone().map_or(Value::Null, Value::from),
-                "$CURRENT_TENANT" => self.current_tenant.map_or(Value::Null, Value::from),
                 "$NOW" => self.now.clone().map_or(Value::Null, Value::from),
                 _ => Value::String(s),
             },

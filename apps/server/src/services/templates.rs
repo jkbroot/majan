@@ -144,11 +144,10 @@ pub async fn apply(engine: &Engine, t: &Template) -> laravel::Result<Value> {
             ),
         ));
     }
-    let tenant_column = super::profile::load()?.is_multi_tenant();
     // Plan against the catalog read under the schema lock, so a concurrent
     // data-model edit can neither be overwritten nor slip in between.
     engine
-        .edit_with(&t.plugins, |cat| t.plan_schema(&engine.dialect, cat, tenant_column))
+        .edit_with(&t.plugins, |cat| t.plan_schema(&engine.dialect, cat))
         .await
         .map_err(edit_error)?;
 
@@ -275,7 +274,7 @@ async fn write_rest(engine: &Engine, t: &Template, p: &Preview, created: &mut Cr
             &f.id,
         )
         .await?;
-        super::flows::save(engine, &f.id, None, f.clone()).await?;
+        super::flows::save(engine, &f.id, f.clone()).await?;
         created.flows.push(f.id.clone());
     }
     for e in &t.endpoints {
@@ -348,7 +347,7 @@ async fn undo(engine: &Engine, c: &Created) -> bool {
     for k in &c.flows {
         log(
             "flow",
-            sqlx::query("DELETE FROM majan_flows WHERE key = $1 AND tenant_id IS NULL")
+            sqlx::query("DELETE FROM majan_flows WHERE key = $1")
                 .bind(k)
                 .execute(engine.pool())
                 .await
@@ -382,7 +381,6 @@ async fn undo(engine: &Engine, c: &Created) -> bool {
 /// left points to it; when only cycles remain, one relation field of the
 /// cycle is removed first.
 async fn drop_collections(engine: &Engine, names: &[String]) -> laravel::Result<()> {
-    let tenant_column = super::profile::load()?.is_multi_tenant();
     let mut left: Vec<String> = names.to_vec();
     // Each pass drops a collection or a relation field; bound it all the same.
     for _ in 0..names.len() * 8 + 8 {
@@ -412,7 +410,7 @@ async fn drop_collections(engine: &Engine, names: &[String]) -> laravel::Result<
                         })
                         .collect()
                 };
-                let planner = Planner::new(&engine.dialect, cat, tenant_column);
+                let planner = Planner::new(&engine.dialect, cat);
                 match left.iter().find(|n| pointing(n).is_empty()) {
                     Some(free) => planner.delete_collection(free),
                     // Break a cycle only through a field of a collection this
@@ -442,7 +440,7 @@ async fn drop_collections(engine: &Engine, names: &[String]) -> laravel::Result<
 }
 
 /// The current project as a template. Never includes API keys, webhook
-/// secrets, users, tenants, per-user policy attachments or data rows.
+/// secrets, users, per-user policy attachments or data rows.
 pub async fn export(engine: &Engine, id: &str) -> laravel::Result<Template> {
     majan_core::ident::Ident::parse(id).map_err(error::core)?;
     let collections = engine
@@ -481,10 +479,9 @@ pub async fn export(engine: &Engine, id: &str) -> laravel::Result<Template> {
             TemplatePolicy { policy, roles }
         })
         .collect();
-    let flows = super::flows::load_for(engine, None)
+    let flows = super::flows::load_all(engine)
         .await?
         .into_iter()
-        .filter(|r| r.tenant.is_none())
         .map(|r| r.flow)
         .collect();
     let endpoints = super::endpoints::load_all(engine).await?;

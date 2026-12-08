@@ -2,7 +2,7 @@
 //! `pg_restore`. The password reaches the child process through `PGPASSWORD`
 //! only, never its arguments or the logs.
 //!
-//! A dump holds the whole database (every tenant). It does not hold files on
+//! A dump holds Majan's schema. It does not hold files on
 //! local disks (the uploads volume) or `APP_KEY`; keep both separately.
 //!
 //! With an off-site disk (the panel's choice, else `MAJAN_BACKUP_DISK`) each
@@ -25,19 +25,6 @@ const PREFIX: &str = "majan-";
 /// which matches their age.
 const LEGACY_PREFIX: &str = "asas-";
 const SUFFIX: &str = ".dump";
-
-/// SQL that recreates the role RLS needs. It is cluster-wide, so a dump
-/// does not carry it; restores run this before `pg_restore`.
-pub const APP_ROLE_SQL: &str = "DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'majan_app') THEN
-        CREATE ROLE majan_app NOLOGIN NOSUPERUSER NOBYPASSRLS;
-    END IF;
-    EXECUTE format('GRANT majan_app TO %I', current_user);
-EXCEPTION WHEN insufficient_privilege THEN
-    RAISE NOTICE 'majan_app role not created: %', SQLERRM;
-END
-$$";
 
 /// Backups from before the rename to Majan grant to `asas_app`; the role must
 /// exist for their restore. The `rename_to_majan` migration then moves its
@@ -379,13 +366,13 @@ async fn sha256_of(path: &Path) -> laravel::Result<String> {
     Ok(hex::encode(Sha256::digest(&bytes)))
 }
 
-/// The schemas Majan owns: the one it is installed in and the tenant
-/// schemas. Backups and restores cover these only, so the tables of an app
+/// The schemas Majan owns: the one it is installed in. Backups and
+/// restores cover it only, so the tables of an app
 /// Majan shares a database with (adopted tables) are never rolled back.
 pub(crate) async fn own_schemas(pool: &sqlx::PgPool) -> laravel::Result<Vec<String>> {
     let names: Vec<String> = sqlx::query_scalar(
         r"SELECT nspname::text FROM pg_namespace
-          WHERE nspname = current_schema() OR nspname LIKE 'majan\_tenant\_%' ORDER BY 1",
+          WHERE nspname = current_schema() ORDER BY 1",
     )
     .fetch_all(pool)
     .await
@@ -558,10 +545,6 @@ pub async fn restore(path: &Path, pool: &sqlx::PgPool) -> laravel::Result<bool> 
             "this server runs branch `{name}`; restore into the main database, then make the branch again"
         )));
     }
-    sqlx::raw_sql(sqlx::AssertSqlSafe(APP_ROLE_SQL))
-        .execute(pool)
-        .await
-        .map_err(|e| fail(e.to_string()))?;
     let file = path.to_string_lossy().into_owned();
     let contents = run_output("pg_restore", &["--list", &file]).await?;
     let legacy = String::from_utf8_lossy(&contents).contains("asas_app");
@@ -577,18 +560,14 @@ pub async fn restore(path: &Path, pool: &sqlx::PgPool) -> laravel::Result<bool> 
         .map(|(_, v)| v)
         .unwrap_or_default();
     // Only Majan's schemas are restored, even from a dump of the whole database.
-    let mut schemas = own_schemas(pool).await?;
-    let listed = String::from_utf8_lossy(&contents);
-    for word in listed.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')) {
-        if word.starts_with("majan_tenant_") && !schemas.iter().any(|s| s == word) {
-            schemas.push(word.to_owned());
-        }
-    }
-    let schemas = schema_args(&schemas);
+    let schemas = schema_args(&own_schemas(pool).await?);
     let mut args = vec![
         "--clean",
         "--if-exists",
         "--no-owner",
+        // Grants are left out: the restoring user owns everything, and older
+        // dumps grant to roles (`majan_app`) a new cluster may not have.
+        "--no-privileges",
         "--single-transaction",
         "--exit-on-error",
     ];

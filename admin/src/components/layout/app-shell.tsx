@@ -1,4 +1,3 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { GitBranch, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Search, Sun, SunMoon } from 'lucide-react'
 import { Fragment, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -9,13 +8,10 @@ import { AssistantButton } from '@/features/assistant/assistant'
 import { moduleAt, moduleIcon, modulePath } from '@/features/extensions/module-page'
 import { extensionLabel, extensionRef, extensionsOfKind, useExtensions } from '@/features/extensions/use-extensions'
 import { NotificationBell } from '@/features/notifications/notification-bell'
-import { useIsPlatformAdmin, useTenants } from '@/features/tenants/use-tenants'
-import { auth } from '@/lib/api'
-import { type Branding, useApplyBranding, useBranding } from '@/lib/branding'
 import { cn } from '@/lib/cn'
 import { useRealtime } from '@/lib/realtime'
 import { useServerInfo } from '@/lib/server-info'
-import { useAuth } from '@/providers/auth'
+import { useAuth, useIsSuperAdmin } from '@/providers/auth'
 import { type Theme, usePreferences } from '@/providers/preferences'
 
 import { CommandPalette, openPalette } from './command-palette'
@@ -47,15 +43,13 @@ export function AppShell() {
   useEffect(() => setMobileNav(false), [pathname])
   // Only modules with a list (collections, flows) get the sidebar.
   const hasNav = !!module.nav && !extension
-  const branding = useBranding(true)
-  useApplyBranding(branding)
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
       <BranchBanner />
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <CommandPalette />
-        <ModuleRail active={extension ? null : module} branding={branding} />
+        <ModuleRail active={extension ? null : module} />
         {/* Contextual sidebar: in the layout on wide screens, over the page on narrow ones. */}
         {hasNav && <aside
           className={cn(
@@ -111,22 +105,19 @@ function BranchBanner() {
   )
 }
 
-function ModuleRail({ active, branding }: { active: Module | null; branding: Branding | null }) {
+function ModuleRail({ active }: { active: Module | null }) {
   const { t, i18n } = useTranslation()
   const { pathname } = useLocation()
   const locale = i18n.resolvedLanguage ?? 'ar'
   const extensions = extensionsOfKind(useExtensions().data, 'module')
-  const tenants = useTenants()
-  const platform = useIsPlatformAdmin()
-  const { admin } = useAuth()
-  const perSchema = useServerInfo().data?.tenancy === 'schema_per_tenant'
-  const modules = MODULES.filter((m) => (m.id !== 'tenants' || tenants.data?.shared) && mayOpen(m.audience, { platform, superAdmin: !!admin?.super_admin, perSchema }))
+  const superAdmin = useIsSuperAdmin()
+  const modules = MODULES.filter((m) => mayOpen(m.audience, superAdmin))
   const groups = (['work', 'build', 'platform'] as const).map((g) => modules.filter((m) => m.group === g))
 
   return (
     <nav aria-label={t('shell.modules')} className="flex w-14 shrink-0 flex-col items-center border-e bg-rail py-2 text-rail-foreground">
-      <Link to="/" className="mb-2 grid size-10 place-items-center rounded-lg" title={branding?.name ?? t('app.name')}>
-        <img src={branding?.logo ?? '/favicon.svg'} alt={branding?.name ?? t('app.name')} className="size-7 object-contain" />
+      <Link to="/" className="mb-2 grid size-10 place-items-center rounded-lg" title={t('app.name')}>
+        <img src="/favicon.svg" alt={t('app.name')} className="size-7 object-contain" />
       </Link>
       <div className="flex flex-1 flex-col items-center gap-1">
         {groups.map((g, i) => (
@@ -212,8 +203,7 @@ function HeaderBar({ module, navOpen, hasNav, onToggleNav }: { module: Module; n
   const { t } = useTranslation()
   const { admin } = useAuth()
   const { pathname } = useLocation()
-  const [tenant, setTenant] = useState(auth.tenant)
-  const live = useRealtime(Boolean(admin), tenant)
+  const live = useRealtime(Boolean(admin))
   const { theme, setTheme, locale, setLocale } = usePreferences()
   const next: Record<Theme, Theme> = { light: 'dark', dark: 'system', system: 'light' }
   const ThemeIcon = theme === 'light' ? Sun : theme === 'dark' ? Moon : SunMoon
@@ -253,7 +243,6 @@ function HeaderBar({ module, navOpen, hasNav, onToggleNav }: { module: Module; n
         <span className={cn('size-2 rounded-full', live === 'live' ? 'bg-success' : live === 'connecting' ? 'animate-pulse bg-warning' : 'bg-muted-foreground/50')} aria-hidden />
         <span className="hidden sm:inline">{t(`realtime.${live}`)}</span>
       </span>
-      <TenantSwitcher value={tenant} onChange={setTenant} />
       <Button variant="ghost" size="sm" onClick={openPalette} aria-label={t('palette.title')} title={t('palette.title')} className="gap-2 text-muted-foreground">
         <Search /><kbd dir="ltr" className="hidden rounded border px-1 text-[10px] sm:inline">{navigator.platform.startsWith('Mac') ? '⌘K' : 'Ctrl K'}</kbd>
       </Button>
@@ -266,30 +255,5 @@ function HeaderBar({ module, navOpen, hasNav, onToggleNav }: { module: Module; n
         <ThemeIcon />
       </Button>
     </header>
-  )
-}
-
-/** Platform admins of a multi-tenant install choose the tenant they work in. */
-function TenantSwitcher({ value, onChange }: { value: string | null; onChange: (slug: string | null) => void }) {
-  const { t } = useTranslation()
-  const qc = useQueryClient()
-  const tenants = useTenants()
-  if (!tenants.data?.shared) return null
-  return (
-    <select
-      aria-label={t('tenants.switch')}
-      value={value ?? ''}
-      onChange={(e) => {
-        const slug = e.target.value || null
-        auth.setTenant(slug)
-        onChange(slug)
-        // Everything on screen belongs to the previous tenant.
-        void qc.invalidateQueries()
-      }}
-      className="h-8 rounded-md border bg-transparent px-2 text-sm"
-    >
-      <option value="">{t('tenants.all')}</option>
-      {tenants.data.data.filter((x) => x.active).map((x) => <option key={x.id} value={x.slug}>{x.name}</option>)}
-    </select>
   )
 }

@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 use crate::schema::Collection;
 
 /// Columns that change on every write or never change; not part of a delta.
-const IGNORED: &[&str] = &["id", "created_at", "updated_at", "tenant_id"];
+const IGNORED: &[&str] = &["id", "created_at", "updated_at"];
 
 /// Most revisions one listing returns.
 pub const MAX_PAGE: u32 = 100;

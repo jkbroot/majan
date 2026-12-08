@@ -73,12 +73,11 @@ test('oauth start sends a PKCE challenge and finish keeps the token', async () =
     [200, { token: 'tok', expires_in: 60, user: { id: 7 } }],
     [200, { id: 7 }],
   ])
-  const majan = createClient({ url: 'http://majan.test', tenant: 'acme', fetch })
+  const majan = createClient({ url: 'http://majan.test', fetch })
   const { url, verifier } = await majan.auth.oauth.start('google', 'https://app.test/cb', 's1')
   assert.equal(url, 'https://idp.test/auth?x=1')
   const sent = JSON.parse(calls[0].init.body)
   assert.equal(calls[0].url.pathname, '/api/v1/auth/oauth/google/start')
-  assert.equal(calls[0].init.headers['X-Tenant'], 'acme')
   assert.equal(sent.redirect_uri, 'https://app.test/cb')
   assert.equal(sent.state, 's1')
   const expected = createHash('sha256').update(verifier).digest('base64url')
@@ -225,13 +224,13 @@ test('subscribe over a WebSocket: token in the first message, filtered subscript
       ws.push({ type: 'subscription', uid: msg.uid, event: 'items', data: { collection: 'posts', action: 'create', keys: [9] } })
     }
   })
-  const majan = createClient({ url: 'https://majan.test', token: 'tok', tenant: 'acme', WebSocket: FakeWS })
+  const majan = createClient({ url: 'https://majan.test', token: 'tok', WebSocket: FakeWS })
   const events = []
   const sub = majan.subscribe((e) => events.push(e), { collections: ['posts'], filter: { status: { _eq: 'live' } } })
   await tick()
   sub.close()
   assert.equal(sockets[0].url, 'wss://majan.test/api/v1/ws')
-  assert.deepEqual(sockets[0].sent[0], { type: 'auth', access_token: 'tok', tenant: 'acme' })
+  assert.deepEqual(sockets[0].sent[0], { type: 'auth', access_token: 'tok' })
   const subMsg = sockets[0].sent.find((m) => m.type === 'subscribe')
   assert.deepEqual([subMsg.collection, subMsg.filter], ['posts', { status: { _eq: 'live' } }])
   assert.deepEqual(events, [{ collection: 'posts', action: 'create', keys: [9] }])

@@ -148,8 +148,6 @@ export interface Admin {
   email: string
   role: string
   super_admin: boolean
-  /** null = platform admin (every tenant). */
-  tenant_id: number | null
   locale: string
   theme: string
   totp_enabled: boolean
@@ -162,16 +160,11 @@ export interface ServerInfo {
   /** Content languages written right to left. */
   rtl_locales: string[]
   default_locale: string
-  tenancy: string
   features: string[]
   /** The panel assistant is on (and a Claude key is set). */
   assistant?: boolean
   /** Panel admins may make public share links. */
   share_links?: boolean
-  /** Branding of the tenant the request named (host, path or header). */
-  branding?: { name: string; color: string | null; logo: string | null } | null
-  /** The address (subdomain or own domain) names the tenant. */
-  tenant_from_address?: boolean
   /** Tile URL template of the map layout (`{z}`, `{x}`, `{y}`). */
   map_tiles?: string
   /** Set when this server runs on a database branch (a preview, not production). */

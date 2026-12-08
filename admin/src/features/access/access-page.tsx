@@ -9,7 +9,7 @@ import { FormRow, Input, Select } from '@/components/ui/input'
 import { Badge, EmptyState, ErrorNote, PageHeader, Skeleton } from '@/components/ui/misc'
 import { Tabs } from '@/components/ui/tabs'
 import { api, ApiError } from '@/lib/api'
-import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
+import { useIsSuperAdmin } from '@/providers/auth'
 
 import { PolicySheet } from './policy-sheet'
 import { type AccessData, type Policy, useAccess, useRefreshAccess } from './use-access'
@@ -18,11 +18,11 @@ type Tab = 'policies' | 'roles'
 
 export function AccessPage() {
   const { t } = useTranslation()
-  const platform = useIsPlatformAdmin()
+  const superAdmin = useIsSuperAdmin()
   const [tab, setTab] = useState<Tab>('policies')
   const { data, isLoading } = useAccess()
 
-  if (!platform) return <EmptyState icon={Lock} title={t('access.super_only')} />
+  if (!superAdmin) return <EmptyState icon={Lock} title={t('access.super_only')} />
 
   return (
     <>

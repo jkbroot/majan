@@ -8,7 +8,6 @@ use serde_json::{Value, json};
 
 use crate::models::User;
 use crate::services::passkeys::{self, CredentialJson};
-use crate::services::tenancy;
 
 fn credential(request: &Request) -> laravel::Result<CredentialJson> {
     let raw: Value = request.json()?;
@@ -40,13 +39,11 @@ pub async fn destroy(Authenticated(user): Authenticated<User>, Params(id): Param
 }
 
 pub async fn login_options() -> laravel::Result<Json<Value>> {
-    Ok(Json(
-        json!({ "data": passkeys::login_options(tenancy::app_tenant()?).await? }),
-    ))
+    Ok(Json(json!({ "data": passkeys::login_options().await? })))
 }
 
 pub async fn login(request: Request) -> laravel::Result<Json<Value>> {
     let cred = credential(&request)?;
-    let user = passkeys::login(&cred, tenancy::app_tenant()?).await?;
+    let user = passkeys::login(&cred).await?;
     super::app_auth::issue_for(&user, &request).await
 }

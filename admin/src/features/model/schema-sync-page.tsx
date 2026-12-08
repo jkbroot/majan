@@ -9,8 +9,8 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { ErrorNote, PageHeader } from '@/components/ui/misc'
 import { Switch } from '@/components/ui/switch'
-import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { api, ApiError } from '@/lib/api'
+import { useIsSuperAdmin } from '@/providers/auth'
 
 import { type SchemaDiff, SchemaDiffView } from './schema-diff'
 
@@ -23,7 +23,7 @@ interface Snapshot {
 export function SchemaSyncPage() {
   const { t } = useTranslation()
   const qc = useQueryClient()
-  const platform = useIsPlatformAdmin()
+  const superAdmin = useIsSuperAdmin()
   const input = useRef<HTMLInputElement>(null)
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [fileName, setFileName] = useState('')
@@ -41,7 +41,7 @@ export function SchemaSyncPage() {
     },
   })
 
-  if (!platform) return <><PageHeader title={t('sync.title')} /><ErrorNote>{t('settings.platform_only')}</ErrorNote></>
+  if (!superAdmin) return <><PageHeader title={t('sync.title')} /><ErrorNote>{t('settings.platform_only')}</ErrorNote></>
 
   const load = async (file: File) => {
     setReadError(null)

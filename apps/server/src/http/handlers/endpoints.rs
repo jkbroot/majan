@@ -56,9 +56,6 @@ struct NewKey {
     policy: String,
     /// Days until the key expires; none = never.
     expires_in_days: Option<u32>,
-    /// Shared installs: limit the key to one tenant (slug); none = platform key.
-    #[serde(default)]
-    tenant: Option<String>,
     /// Also usable on the MCP server (`/api/v1/mcp`).
     #[serde(default)]
     mcp: bool,
@@ -79,24 +76,19 @@ pub async fn create_key(Authenticated(admin): Authenticated<Admin>, engine: Inje
     if !exists {
         laravel::abort!(422, "unknown policy");
     }
-    let tenant_id = match k.tenant.as_deref().filter(|t| !t.is_empty()) {
-        Some(slug) => Some(crate::services::tenancy::lookup(slug).await?.ok_or_else(|| laravel::abort_with(422, "unknown tenant"))?),
-        None => None,
-    };
     let mut bytes = [0u8; 32];
     rand::rng().fill_bytes(&mut bytes);
     let key = format!("majan_{}", hex::encode(bytes));
     let hash = hex::encode(Sha256::digest(key.as_bytes()));
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO majan_api_keys (name, prefix, key_hash, policy_key, expires_at, tenant_id, mcp, mcp_read_only, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, CASE WHEN $5::int IS NULL THEN NULL ELSE now() + make_interval(days => $5::int) END, $6, $7, $8, now(), now()) RETURNING id",
+        "INSERT INTO majan_api_keys (name, prefix, key_hash, policy_key, expires_at, mcp, mcp_read_only, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, CASE WHEN $5::int IS NULL THEN NULL ELSE now() + make_interval(days => $5::int) END, $6, $7, now(), now()) RETURNING id",
     )
     .bind(k.name.trim())
     .bind(&key[..12])
     .bind(&hash)
     .bind(&k.policy)
     .bind(k.expires_in_days.map(|d| d.min(3650) as i32))
-    .bind(tenant_id)
     .bind(k.mcp)
     .bind(k.mcp && k.mcp_read_only)
     .fetch_one(engine.pool())

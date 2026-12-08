@@ -32,7 +32,7 @@ impl Stored {
     }
 }
 
-const COLUMNS: &str = "id, collection, name, scope, admin_id, role, tenant_id, view";
+const COLUMNS: &str = "id, collection, name, scope, admin_id, role, view";
 
 fn decode(row: &sqlx::postgres::PgRow) -> Result<Stored, sqlx::Error> {
     let scope: String = row.try_get("scope")?;
@@ -45,7 +45,6 @@ fn decode(row: &sqlx::postgres::PgRow) -> Result<Stored, sqlx::Error> {
             scope: Scope::parse(&scope).ok_or_else(|| sqlx::Error::Decode("unknown view scope".into()))?,
             admin: row.try_get("admin_id")?,
             role: row.try_get("role")?,
-            tenant: row.try_get("tenant_id")?,
         },
         // A view that no longer parses shows as empty rather than failing the list.
         view: serde_json::from_value(view.0).unwrap_or_default(),
@@ -53,19 +52,18 @@ fn decode(row: &sqlx::postgres::PgRow) -> Result<Stored, sqlx::Error> {
 }
 
 /// The SQL side of `bookmark::visible`; rows are checked again in Rust.
-const VISIBLE: &str = "((scope = 'personal' AND admin_id = $1 AND tenant_id IS NOT DISTINCT FROM $2)
-     OR (scope = 'role' AND role = $3 AND (tenant_id IS NULL OR tenant_id IS NOT DISTINCT FROM $2))
-     OR (scope = 'everyone' AND (tenant_id IS NULL OR tenant_id IS NOT DISTINCT FROM $2)))";
+const VISIBLE: &str = "((scope = 'personal' AND admin_id = $1)
+     OR (scope = 'role' AND role = $2)
+     OR scope = 'everyone')";
 
 /// The views `v` sees, of one collection or of all.
 pub async fn visible(engine: &Engine, v: &Viewer, collection: Option<&str>) -> laravel::Result<Vec<Stored>> {
     let sql = format!(
-        "SELECT {COLUMNS} FROM majan_bookmarks WHERE {VISIBLE} AND ($4::text IS NULL OR collection = $4)
+        "SELECT {COLUMNS} FROM majan_bookmarks WHERE {VISIBLE} AND ($3::text IS NULL OR collection = $3)
          ORDER BY collection, CASE scope WHEN 'personal' THEN 0 WHEN 'role' THEN 1 ELSE 2 END, name, id"
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(v.admin)
-        .bind(v.tenant)
         .bind(&v.role)
         .bind(collection)
         .fetch_all(engine.pool())
@@ -108,10 +106,9 @@ pub async fn create(engine: &Engine, owner: &Owner, collection: &str, name: &str
         }
     }
     sqlx::query_scalar(
-        "INSERT INTO majan_bookmarks (tenant_id, collection, name, scope, admin_id, role, view)
-         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+        "INSERT INTO majan_bookmarks (collection, name, scope, admin_id, role, view)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
     )
-    .bind(owner.tenant)
     .bind(collection)
     .bind(name.trim())
     .bind(owner.scope.as_str())

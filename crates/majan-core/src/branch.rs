@@ -139,15 +139,6 @@ impl Data {
     }
 }
 
-/// Which kind of schema a table lives in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum SchemaKind {
-    /// The schema Majan is installed in.
-    Main,
-    /// A `majan_tenant_<id>` schema (collection tables only).
-    Tenant,
-}
-
 /// System tables whose rows every branch takes: what a preview needs to run
 /// and to be signed in to. No session, token, key or challenge is here.
 pub const ALWAYS: &[&str] = &[
@@ -166,7 +157,6 @@ pub const ALWAYS: &[&str] = &[
     "majan_flows",
     "majan_panels",
     "majan_plugins",
-    "majan_tenants",
     "majan_oidc_clients",
 ];
 
@@ -194,30 +184,30 @@ pub const NEVER: &[&str] = &[
 /// Whether a table's rows go into the branch. Deny by default: a system
 /// table not listed above (sessions, tokens, keys, logs, runs, uploads,
 /// shares, and any added later) is copied without its rows.
-pub fn keeps(kind: SchemaKind, table: &str, data: Data) -> bool {
-    if ALWAYS.contains(&table) && kind == SchemaKind::Main {
+pub fn keeps(table: &str, data: Data) -> bool {
+    if ALWAYS.contains(&table) {
         return true;
     }
     if data == Data::Model {
         return false;
     }
-    match kind {
-        SchemaKind::Tenant => true,
-        SchemaKind::Main if table.starts_with(crate::ident::SYSTEM_PREFIX) => COPY_SYSTEM.contains(&table),
-        SchemaKind::Main => !NEVER.contains(&table),
+    if table.starts_with(crate::ident::SYSTEM_PREFIX) {
+        COPY_SYSTEM.contains(&table)
+    } else {
+        !NEVER.contains(&table)
     }
 }
 
-/// A foreign key: (schema kind, table) references (schema kind, table).
-pub type Reference<'a> = ((SchemaKind, &'a str), (SchemaKind, &'a str));
+/// A foreign key: table references table.
+pub type Reference<'a> = (&'a str, &'a str);
 
 /// Foreign keys from a table that keeps its rows to one that does not. Its
 /// rows would point at nothing, and the restore fails when it adds the
 /// constraint; a branch with any of these is refused.
 pub fn dangling<'a>(references: &[Reference<'a>], data: Data) -> Vec<(&'a str, &'a str)> {
     let mut out: BTreeSet<(&str, &str)> = BTreeSet::new();
-    for ((fk, from), (tk, to)) in references {
-        if keeps(*fk, from, data) && !keeps(*tk, to, data) {
+    for (from, to) in references {
+        if keeps(from, data) && !keeps(to, data) {
             out.insert((from, to));
         }
     }
@@ -318,7 +308,6 @@ pub fn command_skips_check(command: Option<&str>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use SchemaKind::{Main, Tenant};
 
     #[test]
     fn names() {
@@ -414,7 +403,7 @@ mod tests {
             "personal_access_tokens",
         ] {
             for d in [Data::Model, Data::Copy] {
-                assert!(!keeps(Main, t, d), "{t} {d:?}");
+                assert!(!keeps(t, d), "{t} {d:?}");
             }
         }
     }
@@ -422,8 +411,8 @@ mod tests {
     #[test]
     fn modes() {
         for t in ALWAYS {
-            assert!(keeps(Main, t, Data::Model));
-            assert!(keeps(Main, t, Data::Copy));
+            assert!(keeps(t, Data::Model));
+            assert!(keeps(t, Data::Copy));
         }
         for t in [
             "articles",
@@ -433,13 +422,9 @@ mod tests {
             "majan_versions",
             "majan_comments",
         ] {
-            assert!(!keeps(Main, t, Data::Model), "{t}");
-            assert!(keeps(Main, t, Data::Copy), "{t}");
+            assert!(!keeps(t, Data::Model), "{t}");
+            assert!(keeps(t, Data::Copy), "{t}");
         }
-        assert!(!keeps(Tenant, "articles", Data::Model));
-        assert!(keeps(Tenant, "articles", Data::Copy));
-        // A tenant schema holding a table named like a system one is still data.
-        assert!(!keeps(Tenant, "migrations", Data::Model));
     }
 
     /// The foreign keys of the system tables (from the migrations) and of a
@@ -450,21 +435,15 @@ mod tests {
             ("majan_admin_identities", "majan_admins"),
             ("majan_bookmarks", "majan_admins"),
             ("majan_comments", "majan_admins"),
-            ("majan_comments", "majan_tenants"),
             ("majan_mcp_grants", "majan_admins"),
-            ("majan_mcp_grants", "majan_tenants"),
             ("majan_oidc_clients", "majan_admins"),
-            ("majan_oidc_clients", "majan_tenants"),
             ("majan_oidc_tokens", "majan_oidc_clients"),
-            ("majan_oidc_tokens", "majan_tenants"),
             ("majan_oidc_tokens", "users"),
             ("majan_panels", "majan_admins"),
             ("majan_passkeys", "users"),
             ("majan_settings", "majan_admins"),
             ("majan_shares", "majan_admins"),
-            ("majan_shares", "majan_tenants"),
             ("majan_uploads", "majan_files"),
-            ("majan_uploads", "majan_tenants"),
             ("majan_user_identities", "users"),
             // Collections, junctions and relations to built-in tables.
             ("article_topic", "articles"),
@@ -477,20 +456,17 @@ mod tests {
             ("products", "categories"),
             ("products", "majan_files"),
         ];
-        let mut refs: Vec<Reference> = system.iter().map(|(a, b)| ((Main, *a), (Main, *b))).collect();
-        refs.push(((Tenant, "articles"), (Main, "majan_files")));
-        refs.push(((Tenant, "articles"), (Main, "users")));
-        refs.push(((Tenant, "article_topic"), (Tenant, "articles")));
+        let refs: Vec<Reference> = system.to_vec();
         for d in [Data::Model, Data::Copy] {
             assert!(dangling(&refs, d).is_empty(), "{d:?}: {:?}", dangling(&refs, d));
         }
         // A kept table pointing at an emptied one is caught.
-        let bad: Vec<Reference> = vec![((Main, "majan_settings"), (Main, "majan_admin_tokens"))];
+        let bad: Vec<Reference> = vec![("majan_settings", "majan_admin_tokens")];
         assert_eq!(
             dangling(&bad, Data::Copy),
             vec![("majan_settings", "majan_admin_tokens")]
         );
-        let bad: Vec<Reference> = vec![((Main, "articles"), (Main, "majan_shares"))];
+        let bad: Vec<Reference> = vec![("articles", "majan_shares")];
         assert_eq!(dangling(&bad, Data::Copy), vec![("articles", "majan_shares")]);
         assert!(dangling(&bad, Data::Model).is_empty());
     }

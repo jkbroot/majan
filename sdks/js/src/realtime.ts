@@ -41,7 +41,6 @@ export interface Channel<P = unknown, S = unknown> {
 interface SocketOptions {
   url: string
   token: () => string | null
-  tenant?: string
   /** For runtimes without a global `WebSocket`. */
   WebSocket?: typeof WebSocket
   /** `/api/v1/ws` (default) or `/api/v1/admin/ws`. */
@@ -96,7 +95,7 @@ export class RealtimeSocket {
       let authed = false
       ws.onopen = () => {
         const token = this.options.token()
-        ws.send(JSON.stringify({ type: 'auth', ...(token ? { access_token: token } : {}), ...(this.options.tenant ? { tenant: this.options.tenant } : {}) }))
+        ws.send(JSON.stringify({ type: 'auth', ...(token ? { access_token: token } : {}) }))
       }
       ws.onmessage = (ev) => {
         let msg: any

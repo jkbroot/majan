@@ -1,19 +1,6 @@
 # Install profile. Written by the setup wizard; edit and restart to change.
 project_name = "Majan"
 
-# single | shared_database | schema_per_tenant
-# shared_database: every collection gets tenant_id + PostgreSQL Row-Level
-# Security; tenants are managed in the panel (Tenants). Choose before you
-# create data, or use "Adopt existing data" to convert an install.
-# schema_per_tenant: each tenant's collection tables live in their own
-# PostgreSQL schema (majan_tenant_<id>), still with tenant_id and RLS; users,
-# files and keys stay shared as in shared_database. Choose it for a new
-# install: existing collection tables in `public` are not moved.
-tenancy = "single"
-# header (X-Tenant: acme) | subdomain (acme.example.com, needs base_domain)
-tenant_resolution = "header"
-# base_domain = "example.com"
-
 locales = ["ar", "en"]
 default_locale = "ar"
 
@@ -28,7 +15,6 @@ features = ["app_auth", "files", "flows", "dashboards", "audit"]
 # jwks_url = "https://idp.example.com/.well-known/jwks.json"
 # role_claim = "majan_role"              # optional; only allowed_roles are honoured
 # allowed_roles = ["customer", "vip"]
-# tenant_claim = "tenant"               # required with tenancy: the tenant slug the token is for
 
 # Optional: app sign-in with OpenID Connect providers (Google, Microsoft,
 # Keycloak, Azure AD, national identity gateways) or GitHub. Repeat the block

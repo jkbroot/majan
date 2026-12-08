@@ -11,8 +11,8 @@ import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input, Select } from '@/components/ui/input'
 import { Badge, ErrorNote, PageHeader } from '@/components/ui/misc'
-import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { api, ApiError } from '@/lib/api'
+import { useIsSuperAdmin } from '@/providers/auth'
 
 type Status = 'new' | 'changed' | 'unchanged'
 
@@ -29,7 +29,7 @@ const TONE: Record<Status, 'success' | 'primary' | 'neutral'> = { new: 'success'
 export function AdoptPage() {
   const { t } = useTranslation()
   const qc = useQueryClient()
-  const platform = useIsPlatformAdmin()
+  const superAdmin = useIsSuperAdmin()
   const [schema, setSchema] = useState('')
   const [chosen, setChosen] = useState<Set<string>>(new Set())
   const [names, setNames] = useState<Record<string, string>>({})
@@ -37,14 +37,14 @@ export function AdoptPage() {
   const schemas = useQuery({
     queryKey: ['adopt-schemas'],
     queryFn: () => api.get<{ data: { name: string; tables: number }[] }>('/admin/schema/adopt').then((r) => r.data),
-    enabled: platform,
+    enabled: superAdmin,
     retry: false,
   })
   // The full picture of a schema, before any choice narrows it.
   const preview = useQuery({
     queryKey: ['adopt-preview', schema],
     queryFn: () => api.post<{ data: Plan }>('/admin/schema/adopt/preview', { schema }).then((r) => r.data),
-    enabled: platform && schema !== '',
+    enabled: superAdmin && schema !== '',
     retry: false,
   })
   useEffect(() => {
@@ -70,7 +70,7 @@ export function AdoptPage() {
     return by
   }, [preview.data])
 
-  if (!platform) return <><PageHeader title={t('adopt.title')} /><ErrorNote>{t('settings.platform_only')}</ErrorNote></>
+  if (!superAdmin) return <><PageHeader title={t('adopt.title')} /><ErrorNote>{t('settings.platform_only')}</ErrorNote></>
 
   const failure = schemas.error ?? preview.error ?? adopt.error
   const toggle = (table: string, on: boolean) => {

@@ -45,7 +45,7 @@ pub fn configure() -> ApplicationBuilder {
             // Content is stored as sent; `tidy_input` trims everything else.
             middleware.remove::<TrimStrings>();
             middleware.remove::<ConvertEmptyStringsToNull>();
-            // Custom tenant domains are trusted too (`http::middleware::trust_hosts`).
+            // Replaced by `http::middleware::trust_hosts` (the APP_URL host and its subdomains).
             middleware.remove::<TrustHosts>();
             middleware.append(trust_hosts);
             middleware.api(|api| {
@@ -54,7 +54,6 @@ pub fn configure() -> ApplicationBuilder {
                     .append(tidy_input)
                     .append(security_headers)
                     .append(Throttle::per_minute(per_minute))
-                    .append(crate::services::tenancy::resolve_tenant)
                     .append(extension_caller);
             });
         })

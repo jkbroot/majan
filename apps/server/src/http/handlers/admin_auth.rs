@@ -57,13 +57,6 @@ pub async fn login(request: Request) -> laravel::Result<Json<Value>> {
 /// After the first factor (password, or a linked identity provider): panel
 /// access, then the second factor when the account has one, then a session.
 async fn complete(admin: Admin, request: &Request) -> laravel::Result<Json<Value>> {
-    // A tenant's account signs in on its own tenant's address (or the
-    // platform's), never on another tenant's; same answer as a bad password.
-    if let (Some(own), Some(asked)) = (admin.tenant_id, crate::services::tenancy::requested())
-        && own != asked
-    {
-        laravel::abort!(401, "invalid credentials");
-    }
     // Deny by default: a panel user needs a policy with panel access (checked with the request IP).
     let principal = crate::http::handlers::items::admin_principal(&admin);
     let ip = request.ip().to_string();

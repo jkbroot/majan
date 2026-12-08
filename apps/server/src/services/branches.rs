@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use majan_core::branch::{self, Data, Name, SchemaKind};
+use majan_core::branch::{self, Data, Name};
 use majan_core::ports::{AuditEntry, AuditLog, SchemaRepository};
 use majan_core::snapshot::Diff;
 use serde::Serialize;
@@ -347,13 +347,9 @@ struct Plan {
     empty: Vec<(String, String)>,
 }
 
-/// Majan's tables (schema, table, kind) on `pool`, refusing names that
+/// Majan's tables (schema, table) on `pool`, refusing names that
 /// cannot be passed to `pg_dump` exactly.
-async fn tables(pool: &PgPool, schemas: &[String]) -> laravel::Result<Vec<(String, String, SchemaKind)>> {
-    let main: String = sqlx::query_scalar("SELECT current_schema()::text")
-        .fetch_one(pool)
-        .await
-        .map_err(db)?;
+async fn tables(pool: &PgPool, schemas: &[String]) -> laravel::Result<Vec<(String, String)>> {
     let rows: Vec<(String, String)> = sqlx::query_as(
         "SELECT n.nspname::text, c.relname::text FROM pg_class c
            JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -371,12 +367,7 @@ async fn tables(pool: &PgPool, schemas: &[String]) -> laravel::Result<Vec<(Strin
                 format!("the table `{s}.{t}` has a name branches cannot copy safely"),
             ));
         }
-        let kind = if s == main {
-            SchemaKind::Main
-        } else {
-            SchemaKind::Tenant
-        };
-        out.push((s, t, kind));
+        out.push((s, t));
     }
     Ok(out)
 }
@@ -386,16 +377,7 @@ async fn tables(pool: &PgPool, schemas: &[String]) -> laravel::Result<Vec<(Strin
 async fn plan(pool: &PgPool, data: Data) -> laravel::Result<Plan> {
     let schemas = super::backup::own_schemas(pool).await?;
     let all = tables(pool, &schemas).await?;
-    let kind_of = |s: &str| {
-        all.iter()
-            .find(|(sc, _, _)| sc == s)
-            .map_or(SchemaKind::Tenant, |(_, _, k)| *k)
-    };
-    let empty = all
-        .iter()
-        .filter(|(_, t, k)| !branch::keeps(*k, t, data))
-        .map(|(s, t, _)| (s.clone(), t.clone()))
-        .collect();
+    let empty = all.iter().filter(|(_, t)| !branch::keeps(t, data)).cloned().collect();
     let fks: Vec<(String, String, String, String)> = sqlx::query_as(
         "SELECT cn.nspname::text, c.relname::text, fn.nspname::text, f.relname::text
            FROM pg_constraint k
@@ -413,10 +395,7 @@ async fn plan(pool: &PgPool, data: Data) -> laravel::Result<Plan> {
             format!("`{s}.{t}` references `{ts}.{tt}`, outside Majan's schemas"),
         ));
     }
-    let refs: Vec<branch::Reference> = fks
-        .iter()
-        .map(|(s, t, ts, tt)| ((kind_of(s), t.as_str()), (kind_of(ts), tt.as_str())))
-        .collect();
+    let refs: Vec<branch::Reference> = fks.iter().map(|(_, t, _, tt)| (t.as_str(), tt.as_str())).collect();
     let dangling = branch::dangling(&refs, data);
     if !dangling.is_empty() {
         let list: Vec<String> = dangling.iter().map(|(a, b)| format!("{a} -> {b}")).collect();
@@ -542,8 +521,8 @@ async fn fill(
 /// allowlist empties holds no row (a table made during the dump would).
 async fn check_rows(pool: &PgPool, data: Data) -> laravel::Result<()> {
     let schemas = super::backup::own_schemas(pool).await?;
-    for (s, t, kind) in tables(pool, &schemas).await? {
-        if branch::keeps(kind, &t, data) {
+    for (s, t) in tables(pool, &schemas).await? {
+        if branch::keeps(&t, data) {
             continue;
         }
         // The table name passed `Ident::parse`; the schema is Majan's own.
@@ -571,14 +550,13 @@ fn random_hex(bytes: usize) -> String {
 /// Password hashes stay, so admins sign in to the preview as usual.
 async fn scrub(pool: &PgPool) -> laravel::Result<()> {
     let mut tx = pool.begin().await.map_err(db)?;
-    // By id: keys repeat across tenants.
-    let flows: Vec<i64> = sqlx::query_scalar("SELECT id FROM majan_flows WHERE secret IS NOT NULL")
+    let flows: Vec<String> = sqlx::query_scalar("SELECT key FROM majan_flows WHERE secret IS NOT NULL")
         .fetch_all(&mut *tx)
         .await
         .map_err(db)?;
-    for id in flows {
-        sqlx::query("UPDATE majan_flows SET secret = $2 WHERE id = $1")
-            .bind(id)
+    for key in flows {
+        sqlx::query("UPDATE majan_flows SET secret = $2 WHERE key = $1")
+            .bind(&key)
             .bind(random_hex(24))
             .execute(&mut *tx)
             .await

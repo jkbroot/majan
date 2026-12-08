@@ -2,9 +2,8 @@
 //! search and layout the panel lists the items with.
 //!
 //! A view is personal (its owner only), for a panel role, or for everyone.
-//! Shared views are made by platform users and carry no tenant, so they
-//! apply in every tenant, like the collection's default layout. A view never
-//! widens access: the items are still read through the viewer's policies.
+//! Shared views are made by super admins, like the collection's default
+//! layout. A view never widens access: the items are still read through the viewer's policies.
 //!
 //! Views live outside the collection definition, so [`follow_rename`] and
 //! [`reconcile`] keep their field names right when the data model changes.
@@ -76,7 +75,6 @@ pub struct Owner {
     pub admin: Option<i64>,
     /// The panel role of a role view.
     pub role: Option<String>,
-    pub tenant: Option<i64>,
 }
 
 /// The panel user asking.
@@ -84,28 +82,25 @@ pub struct Owner {
 pub struct Viewer {
     pub admin: i64,
     pub role: String,
-    pub tenant: Option<i64>,
-    /// A platform user (not bound to a tenant) who may manage shared views.
-    pub platform: bool,
+    /// A super admin, who may manage shared views.
+    pub super_admin: bool,
 }
 
-/// Whether `v` sees the view. Shared views without a tenant apply
-/// everywhere; one with a tenant applies only there.
+/// Whether `v` sees the view.
 pub fn visible(o: &Owner, v: &Viewer) -> bool {
-    let tenant_ok = o.tenant.is_none() || o.tenant == v.tenant;
     match o.scope {
-        Scope::Personal => o.admin == Some(v.admin) && o.tenant == v.tenant,
-        Scope::Role => tenant_ok && o.role.as_deref() == Some(v.role.as_str()),
-        Scope::Everyone => tenant_ok,
+        Scope::Personal => o.admin == Some(v.admin),
+        Scope::Role => o.role.as_deref() == Some(v.role.as_str()),
+        Scope::Everyone => true,
     }
 }
 
-/// Whether `v` may change or delete the view: its owner, or a platform user
+/// Whether `v` may change or delete the view: its owner, or a super admin
 /// for shared views.
 pub fn may_manage(o: &Owner, v: &Viewer) -> bool {
     match o.scope {
-        Scope::Personal => o.admin == Some(v.admin) && o.tenant == v.tenant,
-        Scope::Role | Scope::Everyone => v.platform,
+        Scope::Personal => o.admin == Some(v.admin),
+        Scope::Role | Scope::Everyone => v.super_admin,
     }
 }
 
@@ -120,11 +115,10 @@ pub fn owner_for(v: &Viewer, scope: Scope, role: Option<String>) -> CoreResult<O
                 scope,
                 admin: Some(v.admin),
                 role: None,
-                tenant: v.tenant,
             })
         }
         Scope::Role | Scope::Everyone => {
-            if !v.platform {
+            if !v.super_admin {
                 return Err(CoreError::Forbidden);
             }
             let role = match (scope, role) {
@@ -137,7 +131,6 @@ pub fn owner_for(v: &Viewer, scope: Scope, role: Option<String>) -> CoreResult<O
                 scope,
                 admin: None,
                 role,
-                tenant: None,
             })
         }
     }
@@ -292,51 +285,37 @@ mod tests {
         .unwrap()
     }
 
-    fn viewer(admin: i64, role: &str, tenant: Option<i64>) -> Viewer {
+    fn viewer(admin: i64, role: &str, super_admin: bool) -> Viewer {
         Viewer {
             admin,
             role: role.into(),
-            tenant,
-            platform: tenant.is_none(),
+            super_admin,
         }
     }
 
     #[test]
     fn who_sees_and_manages_a_view() {
-        let me = viewer(1, "editor", Some(7));
-        let colleague = viewer(2, "editor", Some(7));
-        let other_tenant = viewer(1, "editor", Some(8));
-        let platform = viewer(3, "admin", None);
+        let me = viewer(1, "editor", false);
+        let colleague = viewer(2, "editor", false);
+        let platform = viewer(3, "admin", true);
 
         let mine = owner_for(&me, Scope::Personal, None).unwrap();
         assert!(visible(&mine, &me) && may_manage(&mine, &me));
         assert!(!visible(&mine, &colleague) && !may_manage(&mine, &colleague));
-        // Same admin id in another tenant is someone else.
-        assert!(!visible(&mine, &other_tenant));
         assert!(!visible(&mine, &platform) && !may_manage(&mine, &platform));
 
-        // Only platform users share views, and shared views have no tenant.
+        // Only super admins share views.
         assert_eq!(owner_for(&me, Scope::Everyone, None), Err(CoreError::Forbidden));
         assert_eq!(
             owner_for(&me, Scope::Role, Some("editor".into())),
             Err(CoreError::Forbidden)
         );
         let editors = owner_for(&platform, Scope::Role, Some("editor".into())).unwrap();
-        assert_eq!(editors.tenant, None);
-        assert!(visible(&editors, &me) && visible(&editors, &other_tenant));
+        assert!(visible(&editors, &me) && visible(&editors, &colleague));
         assert!(!visible(&editors, &platform));
         assert!(!may_manage(&editors, &me) && may_manage(&editors, &platform));
         let all = owner_for(&platform, Scope::Everyone, None).unwrap();
         assert!(visible(&all, &me) && visible(&all, &platform) && !may_manage(&all, &colleague));
-
-        // A shared view bound to a tenant stays in it.
-        let tenant_role = Owner {
-            scope: Scope::Role,
-            admin: None,
-            role: Some("editor".into()),
-            tenant: Some(7),
-        };
-        assert!(visible(&tenant_role, &colleague) && !visible(&tenant_role, &other_tenant));
 
         assert!(owner_for(&platform, Scope::Role, None).is_err());
         assert!(owner_for(&platform, Scope::Everyone, Some("x".into())).is_err());

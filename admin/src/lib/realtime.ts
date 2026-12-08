@@ -105,7 +105,7 @@ function dispatch(qc: QueryClient, name: string, data: string) {
 }
 
 /** Keeps one live connection while signed in; reconnects with backoff. */
-export function useRealtime(enabled: boolean, tenant: string | null = null): RealtimeStatus {
+export function useRealtime(enabled: boolean): RealtimeStatus {
   const qc = useQueryClient()
   const [status, setStatus] = useState<RealtimeStatus>('connecting')
 
@@ -160,8 +160,7 @@ export function useRealtime(enabled: boolean, tenant: string | null = null): Rea
       stopped = true
       abort.abort()
     }
-    // A different tenant needs a new connection (its own events).
-  }, [enabled, qc, tenant])
+  }, [enabled, qc])
 
   return status
 }

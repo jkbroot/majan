@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 
 import type { InputField } from '@/features/endpoints/types'
-import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { api } from '@/lib/api'
+import { useIsSuperAdmin } from '@/providers/auth'
 
 export interface PluginOperation {
   label?: Record<string, string>
@@ -54,10 +54,10 @@ export function localized(m: Record<string, string> | undefined, lang: string, f
 }
 
 export function usePlugins() {
-  const platform = useIsPlatformAdmin()
+  const superAdmin = useIsSuperAdmin()
   return useQuery({
     queryKey: ['plugins'],
     queryFn: () => api.get<{ data: InstalledPlugin[] }>('/admin/plugins').then((r) => r.data),
-    enabled: platform,
+    enabled: superAdmin,
   })
 }

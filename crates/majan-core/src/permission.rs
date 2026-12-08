@@ -175,7 +175,6 @@ impl PolicyEngine {
             for (k, v) in &r.presets {
                 let resolved = match v.as_str() {
                     Some("$CURRENT_USER") => vars.current_user.map_or(Value::Null, Value::from),
-                    Some("$CURRENT_TENANT") => vars.current_tenant.map_or(Value::Null, Value::from),
                     _ => v.clone(),
                 };
                 presets.insert(k.clone(), resolved);

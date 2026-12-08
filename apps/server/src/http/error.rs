@@ -24,10 +24,6 @@ pub fn port(e: majan_core::ports::PortError) -> laravel::Error {
         if matches!(d.code().as_deref(), Some("22001" | "22003")) {
             return laravel::abort_with(422, "a value does not fit its column");
         }
-        // Row-Level Security refused the row: another tenant's data.
-        if d.code().as_deref() == Some("42501") {
-            return laravel::abort_with(403, "forbidden");
-        }
     }
     tracing::error!(error = %e, "storage error");
     laravel::Error::msg("storage error")

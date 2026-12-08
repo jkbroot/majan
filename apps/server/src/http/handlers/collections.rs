@@ -16,7 +16,7 @@ use crate::models::Admin;
 use crate::services::engine::{EditError, Engine};
 use crate::services::profile;
 
-/// The data model is shared by every tenant: platform super admins only.
+/// The data model: super admins only.
 fn require_platform(admin: &Admin) -> laravel::Result<()> {
     super::access::require_platform(admin)
 }
@@ -48,11 +48,10 @@ async fn run(
     name: &str,
     plan: impl FnOnce(&Planner<'_>) -> majan_core::CoreResult<SchemaPlan>,
 ) -> laravel::Result<Json<Value>> {
-    let tenant_column = profile::load()?.is_multi_tenant();
     let locales = crate::services::settings::effective(engine).await?.locales;
     let plan = engine
         .edit(|cat| {
-            let plan = plan(&Planner::new(&engine.dialect, cat, tenant_column))?;
+            let plan = plan(&Planner::new(&engine.dialect, cat))?;
             majan_core::settings::translations_fit(&locales, &plan.upsert)?;
             Ok(plan)
         })
@@ -88,7 +87,7 @@ pub async fn interfaces(_: Authenticated<Admin>) -> Json<Value> {
 
 /// Names of the collections a panel account may see the definition of:
 /// `None` (all) for platform admins, else the ones its policies let it read,
-/// so tenant accounts never learn the rest of the model.
+/// so staff accounts never learn the rest of the model.
 async fn visible_to(engine: &Engine, admin: &Admin, request: &Request) -> laravel::Result<Option<Vec<String>>> {
     if require_platform(admin).is_ok() {
         return Ok(None);

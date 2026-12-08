@@ -12,10 +12,9 @@ import { Badge, EmptyState, ErrorNote, Skeleton } from '@/components/ui/misc'
 import { Switch } from '@/components/ui/switch'
 import { api, ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { useIsPlatformAdmin } from '../tenants/use-tenants'
 
 import { useAccess } from '../access/use-access'
-import { FlowCanvas, Palette, PLATFORM_ONLY_OPS, positionsOf, withPositions } from './flow-canvas'
+import { FlowCanvas, Palette, positionsOf, withPositions } from './flow-canvas'
 import { JsonField } from './json-field'
 import { nextId, TRIGGER_ID } from './layout'
 import { NodeSheet } from './node-sheet'
@@ -67,8 +66,7 @@ export function FlowPage() {
   useEffect(() => localStorage.setItem('majan.flows.palette', palette ? '1' : '0'), [palette])
   const history = useHistory(null)
   const draft = history.flow
-  const platform = useIsPlatformAdmin()
-  const { data: access } = useAccess(platform)
+  const { data: access } = useAccess()
 
   const loaded = useQuery({
     queryKey: ['flow', key],
@@ -215,7 +213,7 @@ export function FlowPage() {
       {tab === 'editor' ? (
         <div className="flex min-h-0 flex-1">
           {palette ? (
-            <Palette onAdd={(op) => addStep(op)} onCollapse={() => setPalette(false)} hide={platform ? [] : PLATFORM_ONLY_OPS} />
+            <Palette onAdd={(op) => addStep(op)} onCollapse={() => setPalette(false)} />
           ) : (
             <div className="flex shrink-0 flex-col items-center border-e bg-sidebar p-1.5">
               <Button variant="ghost" size="icon" onClick={() => setPalette(true)} aria-label={t('flows.show_palette')} title={t('flows.show_palette')}>

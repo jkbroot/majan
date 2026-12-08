@@ -100,7 +100,7 @@ pub async fn register_options(user: &User) -> laravel::Result<Value> {
         .or_else(|| user.phone.clone())
         .unwrap_or_else(|| user.name.clone());
     let options = w::registration_options(&rp, &handle, &label, &user.name, &ch, &exclude);
-    let payload = json!({ "user": user.id, "tenant": user.tenant_id, "handle": w::b64(&handle) });
+    let payload = json!({ "user": user.id, "handle": w::b64(&handle) });
     challenges::put(REGISTER, &w::b64(&ch), &payload, w::CHALLENGE_TTL_SECS).await?;
     Ok(options)
 }
@@ -142,10 +142,8 @@ pub async fn register(user: &User, cred: &CredentialJson) -> laravel::Result<Val
     let saved = challenges::take(REGISTER, &key)
         .await?
         .ok_or_else(|| laravel::abort_with(401, "the registration expired; start again"))?;
-    // The challenge was issued to this user in this tenant.
-    if saved.get("user").and_then(Value::as_i64) != Some(user.id)
-        || saved.get("tenant").and_then(Value::as_i64) != user.tenant_id
-    {
+    // The challenge was issued to this user.
+    if saved.get("user").and_then(Value::as_i64) != Some(user.id) {
         return Err(rejected());
     }
     let att = decode(cred.response.attestation_object.as_deref().unwrap_or_default())?;
@@ -161,11 +159,10 @@ pub async fn register(user: &User, cred: &CredentialJson) -> laravel::Result<Val
         .filter(|n| !n.is_empty())
         .map(|n| n.chars().take(100).collect::<String>());
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO majan_passkeys (user_id, tenant_id, credential_id, user_handle, public_key, alg, sign_count, backup_eligible, backed_up, name)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
+        "INSERT INTO majan_passkeys (user_id, credential_id, user_handle, public_key, alg, sign_count, backup_eligible, backed_up, name)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
     )
     .bind(user.id)
-    .bind(user.tenant_id)
     .bind(&new.id)
     .bind(&handle)
     .bind(&new.public_key)
@@ -184,30 +181,26 @@ pub async fn register(user: &User, cred: &CredentialJson) -> laravel::Result<Val
 }
 
 /// Options for `navigator.credentials.get()` (no username needed).
-pub async fn login_options(tenant: Option<i64>) -> laravel::Result<Value> {
+pub async fn login_options() -> laravel::Result<Value> {
     let rp = rp()?;
     let ch = challenge();
-    challenges::put(LOGIN, &w::b64(&ch), &json!({ "tenant": tenant }), w::CHALLENGE_TTL_SECS).await?;
+    challenges::put(LOGIN, &w::b64(&ch), &json!({}), w::CHALLENGE_TTL_SECS).await?;
     Ok(w::authentication_options(&rp, &ch))
 }
 
 /// Signs in with a passkey; every failure looks the same to the caller.
-pub async fn login(cred: &CredentialJson, tenant: Option<i64>) -> laravel::Result<User> {
+pub async fn login(cred: &CredentialJson) -> laravel::Result<User> {
     let rp = rp()?;
     let r = &cred.response;
     let client_data = decode(&r.client_data_json).map_err(|_| rejected())?;
     let key = w::challenge_of(&client_data).map_err(|_| rejected())?;
-    let saved = challenges::take(LOGIN, &key).await?.ok_or_else(rejected)?;
-    if saved.get("tenant").and_then(Value::as_i64) != tenant {
-        return Err(rejected());
-    }
+    challenges::take(LOGIN, &key).await?.ok_or_else(rejected)?;
     let cred_id = decode(&cred.id).map_err(|_| rejected())?;
     let row: Option<StoredPasskey> = sqlx::query_as(
         "SELECT id, user_id, user_handle, public_key, sign_count FROM majan_passkeys
-         WHERE credential_id = $1 AND coalesce(tenant_id, 0) = coalesce($2, 0)",
+         WHERE credential_id = $1",
     )
     .bind(&cred_id)
-    .bind(tenant)
     .fetch_optional(shared()?.pool())
     .await
     .map_err(db)?;

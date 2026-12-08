@@ -9,7 +9,7 @@
 //!   `preview`); it lives 30 minutes and can be used many times, since the
 //!   frame reloads after every save.
 //! - Each use re-checks the admin like a panel session: active account,
-//!   same tenant, panel access from policies. Reads go through `DataService`
+//!   panel access from policies. Reads go through `DataService`
 //!   with the admin's read scope, so a lost grant ends the preview at once.
 //! - A token names one item and at most one version: it can read nothing else
 //!   and write nothing.
@@ -31,7 +31,6 @@ pub const TTL_SECS: i64 = 30 * 60;
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Ticket {
     admin: i64,
-    tenant: Option<i64>,
     collection: String,
     item: i64,
     version: Option<String>,
@@ -71,7 +70,6 @@ pub async fn issue(
     let token = challenges::random_secret(32);
     let ticket = Ticket {
         admin: admin.id,
-        tenant: super::tenancy::current_tenant(),
         collection: collection.to_owned(),
         item,
         version: version.map(str::to_owned),
@@ -111,13 +109,6 @@ pub async fn read(
     let Some(admin) = Admin::find(ticket.admin).await?.filter(|a| a.active) else {
         return Ok(None);
     };
-    if admin.tenant_id.is_some() && admin.tenant_id != ticket.tenant {
-        return Ok(None);
-    }
-    if super::tenancy::shared() && ticket.tenant.is_some() && !tenant_active(engine, ticket.tenant).await? {
-        return Ok(None);
-    }
-    super::tenancy::for_grant(ticket.tenant)?;
     laravel::context::add_hidden("majan.two_factor", ticket.two_factor);
     super::observability::set_actor(format!("admin:{}", admin.id));
     let principal: Principal = crate::http::handlers::items::admin_principal(&admin);
@@ -147,13 +138,4 @@ pub async fn read(
         "data": out["data"],
         "version": out["version"],
     })))
-}
-
-async fn tenant_active(engine: &Engine, tenant: Option<i64>) -> laravel::Result<bool> {
-    let active: Option<bool> = sqlx::query_scalar("SELECT active FROM majan_tenants WHERE id = $1")
-        .bind(tenant)
-        .fetch_optional(engine.pool())
-        .await
-        .map_err(crate::http::error::database)?;
-    Ok(active.unwrap_or(false))
 }

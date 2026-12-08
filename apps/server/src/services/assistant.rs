@@ -3,7 +3,7 @@
 //! The assistant acts as the signed-in admin through the MCP tools, so it can
 //! read and propose only what that admin may. Reads run through `DataService`
 //! at once. Writes are checked, parked in a single-use plan bound to the admin
-//! and the tenant, and run only when the admin approves it; the approval
+//! and run only when the admin approves it; the approval
 //! re-checks every step against the admin's access at that moment.
 //!
 //! Off unless `MAJAN_ASSISTANT` is on and `ANTHROPIC_API_KEY` is set. Every
@@ -23,7 +23,6 @@ use super::mcp::{self, Session};
 use super::messaging;
 use super::realtime;
 use super::schema::{self, ApplyError};
-use super::tenancy;
 
 const PLAN_KIND: &str = "assistant_plan";
 /// Wall time one question may take (several model calls and tools).
@@ -48,15 +47,6 @@ fn admin_id(principal: &Principal) -> laravel::Result<i64> {
     match principal {
         Principal::Admin { id, .. } => Ok(*id),
         _ => Err(laravel::abort_with(403, "panel admins only")),
-    }
-}
-
-/// Where the plan may run: the same admin in the same tenant scope.
-fn scope_tag() -> String {
-    match tenancy::scope() {
-        Some(tenancy::Scope::Tenant(t)) => format!("t{t}"),
-        Some(tenancy::Scope::Platform) => "p".into(),
-        None => "-".into(),
     }
 }
 
@@ -204,7 +194,7 @@ pub async fn ask(
     } else {
         let secret = challenges::random_secret(24);
         let changes: Vec<Value> = plan.iter().map(Change::to_json).collect();
-        let payload = json!({ "admin": admin, "scope": scope_tag(), "changes": changes });
+        let payload = json!({ "admin": admin, "changes": changes });
         challenges::put(PLAN_KIND, &format!("{admin}:{secret}"), &payload, a::PLAN_TTL_SECS).await?;
         json!({ "id": secret, "changes": changes, "expires_in": a::PLAN_TTL_SECS })
     };
@@ -414,12 +404,10 @@ pub async fn apply(
     }
     let key = format!("{admin}:{plan_id}");
     let gone = || laravel::abort_with(404, "this plan is unknown, used or expired");
-    // Checked before it is used up, so a request from another tenant leaves it.
-    let peeked = challenges::peek(PLAN_KIND, &key).await?.ok_or_else(gone)?;
-    if peeked["admin"].as_i64() != Some(admin) || peeked["scope"].as_str() != Some(scope_tag().as_str()) {
+    let stored = challenges::take(PLAN_KIND, &key).await?.ok_or_else(gone)?;
+    if stored["admin"].as_i64() != Some(admin) {
         return Err(gone());
     }
-    let stored = challenges::take(PLAN_KIND, &key).await?.ok_or_else(gone)?;
     let changes: Vec<Change> = stored["changes"]
         .as_array()
         .map(|list| list.iter().filter_map(Change::from_json).collect())

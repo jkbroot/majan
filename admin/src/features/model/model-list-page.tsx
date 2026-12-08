@@ -10,21 +10,21 @@ import { Dialog } from '@/components/ui/dialog'
 import { FormRow, Input } from '@/components/ui/input'
 import { Badge, EmptyState, ErrorNote, PageHeader, Skeleton } from '@/components/ui/misc'
 import { Switch } from '@/components/ui/switch'
-import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { api, ApiError } from '@/lib/api'
 import { collectionLabel, IDENT_RE, useCollections } from '@/lib/schema'
 import type { Collection } from '@/lib/types'
+import { useIsSuperAdmin } from '@/providers/auth'
 
 export function ModelListPage() {
   const { t, i18n } = useTranslation()
   const [creating, setCreating] = useState(false)
   const { data, isLoading } = useCollections()
   const locale = i18n.resolvedLanguage ?? 'ar'
-  const platform = useIsPlatformAdmin()
+  const superAdmin = useIsSuperAdmin()
 
   return (
     <>
-      <PageHeader title={t('model.title')} description={t('model.subtitle')} actions={<>{platform && <Button variant="outline" title={t('model.types_hint')} onClick={() => void api.download('/admin/types.ts', {}, 'majan.d.ts')}><FileCode />{t('model.types')}</Button>}{platform && <Link to="/model/~adopt"><Button variant="outline"><DatabaseZap />{t('adopt.title')}</Button></Link>}{platform && <Link to="/model/~branches"><Button variant="outline"><GitBranch />{t('branches.title')}</Button></Link>}<Link to="/model/~sync"><Button variant="outline"><ArrowRightLeft />{t('sync.title')}</Button></Link><Button onClick={() => setCreating(true)}><Plus />{t('model.new')}</Button></>} />
+      <PageHeader title={t('model.title')} description={t('model.subtitle')} actions={<>{superAdmin && <Button variant="outline" title={t('model.types_hint')} onClick={() => void api.download('/admin/types.ts', {}, 'majan.d.ts')}><FileCode />{t('model.types')}</Button>}{superAdmin && <Link to="/model/~adopt"><Button variant="outline"><DatabaseZap />{t('adopt.title')}</Button></Link>}{superAdmin && <Link to="/model/~branches"><Button variant="outline"><GitBranch />{t('branches.title')}</Button></Link>}<Link to="/model/~sync"><Button variant="outline"><ArrowRightLeft />{t('sync.title')}</Button></Link><Button onClick={() => setCreating(true)}><Plus />{t('model.new')}</Button></>} />
       {isLoading ? (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-36" />)}</div>
       ) : !data?.length ? (

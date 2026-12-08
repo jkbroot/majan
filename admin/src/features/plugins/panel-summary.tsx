@@ -1,5 +1,5 @@
 // What a plugin adds to the panel and which collections its frames may read
-// and write, so a platform admin sees it before turning the plugin on.
+// and write, so a super admin sees it before turning the plugin on.
 import { Columns3, LayoutGrid, type LucideIcon, Puzzle, ShieldAlert, TextCursorInput } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 

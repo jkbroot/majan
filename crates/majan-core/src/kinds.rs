@@ -1,8 +1,7 @@
 //! Collection kinds and list helpers kept in `CollectionMeta`:
 //!
 //! - `singleton`: the collection holds one item (site settings, a home
-//!   page). A unique index enforces it, one item per tenant in shared
-//!   tenancy (see `ddl::Planner::single_index`).
+//!   page). A unique index enforces it (see `ddl::Planner::single_index`).
 //! - `sort`: an integer field the panel uses for drag-and-drop order; moving
 //!   rows writes new values through ordinary updates.
 //! - `archive`: a field and the value that marks an item archived; the panel

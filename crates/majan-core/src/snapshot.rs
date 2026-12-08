@@ -167,7 +167,6 @@ pub fn check(s: &Snapshot) -> CoreResult<()> {
 /// Plans and the catalog they lead to, merged step by step.
 struct Builder<'a> {
     dialect: &'a dyn Dialect,
-    tenant_column: bool,
     cat: Catalog,
     out: SchemaPlan,
     upserts: BTreeMap<String, Collection>,
@@ -176,7 +175,7 @@ struct Builder<'a> {
 
 impl<'a> Builder<'a> {
     fn planner(&self) -> Planner<'_> {
-        Planner::new(self.dialect, &self.cat, self.tenant_column)
+        Planner::new(self.dialect, &self.cat)
     }
 
     fn absorb(&mut self, plan: SchemaPlan) {
@@ -241,7 +240,6 @@ pub fn diff(
     dialect: &dyn Dialect,
     current: &Catalog,
     target: &Snapshot,
-    tenant_column: bool,
     allow_delete: bool,
 ) -> CoreResult<Diff> {
     check(target)?;
@@ -314,7 +312,6 @@ pub fn diff(
 
     let mut b = Builder {
         dialect,
-        tenant_column,
         cat: current.clone(),
         out: SchemaPlan::default(),
         upserts: BTreeMap::new(),
@@ -329,7 +326,7 @@ pub fn diff(
         .cloned()
         .collect();
     if !new.is_empty() {
-        let plan = crate::template::plan_schema(dialect, &b.cat, tenant_column, &new)?;
+        let plan = crate::template::plan_schema(dialect, &b.cat, &new)?;
         b.absorb(plan);
         for c in &new {
             d.changes
@@ -516,7 +513,7 @@ mod tests {
 
     /// A catalog built the way the server builds one: through the planner.
     fn catalog(cs: &[Collection]) -> Catalog {
-        let plan = crate::template::plan_schema(&Postgres, &Catalog::new(), false, cs).unwrap();
+        let plan = crate::template::plan_schema(&Postgres, &Catalog::new(), cs).unwrap();
         plan.upsert.into_iter().map(|c| (c.name.to_string(), c)).collect()
     }
 
@@ -545,7 +542,7 @@ mod tests {
     #[test]
     fn same_catalog_needs_nothing() {
         let cat = catalog(&base());
-        let d = diff(&Postgres, &cat, &take(&cat), false, true).unwrap();
+        let d = diff(&Postgres, &cat, &take(&cat), true).unwrap();
         assert!(d.is_empty(), "{:?}", d.changes);
         assert!(d.plan.ddl.is_empty() && d.plan.upsert.is_empty());
         assert_eq!(take(&cat).hash, hash(&cat));
@@ -560,7 +557,7 @@ mod tests {
     #[test]
     fn brings_an_empty_install_to_the_snapshot() {
         let dev = catalog(&base());
-        let d = diff(&Postgres, &Catalog::new(), &take(&dev), false, false).unwrap();
+        let d = diff(&Postgres, &Catalog::new(), &take(&dev), false).unwrap();
         assert_eq!(
             d.changes
                 .iter()
@@ -570,7 +567,7 @@ mod tests {
         );
         let prod = apply(&Catalog::new(), &d.plan);
         // Applying again finds nothing to do.
-        assert!(diff(&Postgres, &prod, &take(&dev), false, false).unwrap().is_empty());
+        assert!(diff(&Postgres, &prod, &take(&dev), false).unwrap().is_empty());
     }
 
     #[test]
@@ -598,7 +595,7 @@ mod tests {
         posts.labels.insert("ar".into(), "المقالات".into());
         let dev = catalog(&next);
 
-        let d = diff(&Postgres, &prod, &take(&dev), false, false).unwrap();
+        let d = diff(&Postgres, &prod, &take(&dev), false).unwrap();
         let has = |a: Action, f: Option<&str>| d.changes.iter().any(|c| c.action == a && c.field.as_deref() == f);
         assert!(
             has(Action::CreateCollection, None)
@@ -612,10 +609,10 @@ mod tests {
         assert!(after["posts"].find_field("body").is_some(), "kept without allow_delete");
         assert_eq!(after["posts"].fields[0].name.as_str(), "slug");
 
-        let d = diff(&Postgres, &after, &take(&dev), false, true).unwrap();
+        let d = diff(&Postgres, &after, &take(&dev), true).unwrap();
         let after = apply(&after, &d.plan);
         assert!(after["posts"].find_field("body").is_none());
-        assert!(diff(&Postgres, &after, &take(&dev), false, true).unwrap().is_empty());
+        assert!(diff(&Postgres, &after, &take(&dev), true).unwrap().is_empty());
     }
 
     #[test]
@@ -630,12 +627,12 @@ mod tests {
         // The reverse alias on authors goes with posts.author.
         let mut target = only_authors.clone();
         target.collections[0].fields.retain(|f| f.name.as_str() != "posts");
-        let d = diff(&Postgres, &prod, &target, false, true).unwrap();
+        let d = diff(&Postgres, &prod, &target, true).unwrap();
         let after = apply(&prod, &d.plan);
         assert!(!after.contains_key("posts"));
         assert!(after["authors"].find_field("posts").is_none());
         // Without permission nothing is dropped.
-        let d = diff(&Postgres, &prod, &target, false, false).unwrap();
+        let d = diff(&Postgres, &prod, &target, false).unwrap();
         assert!(d.plan.delete.is_empty() && d.changes.iter().filter(|c| c.destructive).all(|c| c.skipped));
     }
 
@@ -650,7 +647,7 @@ mod tests {
             .find(|f| f.name.as_str() == "title")
             .unwrap()
             .kind = crate::schema::FieldType::Integer;
-        let d = diff(&Postgres, &prod, &s, false, true).unwrap();
+        let d = diff(&Postgres, &prod, &s, true).unwrap();
         assert_eq!(d.conflicts.len(), 1);
         assert!(d.plan.ddl.is_empty() && d.plan.upsert.is_empty());
     }
@@ -660,7 +657,7 @@ mod tests {
         let prod = catalog(&base());
         let mut s = take(&prod);
         s.majan = 99;
-        assert!(diff(&Postgres, &prod, &s, false, true).is_err());
+        assert!(diff(&Postgres, &prod, &s, true).is_err());
         let mut s = take(&prod);
         s.collections.retain(|c| c.name.as_str() != "authors");
         assert!(check(&s).is_err(), "posts.author points at a missing collection");

@@ -11,7 +11,6 @@ export interface AppUser {
   email: string | null
   phone: string | null
   role: string
-  tenant_id: number | null
 }
 
 interface Session { token: string; user: AppUser }

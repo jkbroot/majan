@@ -8,7 +8,7 @@
 //! - A signed-up account stays `signup_pending` with an unusable password
 //!   until its link is opened; the chosen password travels (hashed) in the
 //!   link's record, so nobody claims an address without its inbox.
-//! - Links and codes are single use, tied to the tenant, and limited per
+//! - Links and codes are single use and limited per
 //!   address. Links come only from the redirect URLs in the settings.
 use laravel::hash;
 use laravel::prelude::*;
@@ -28,7 +28,7 @@ use crate::http::error;
 use crate::models::User;
 use crate::services::challenges::{self, random_secret};
 use crate::services::engine::Engine;
-use crate::services::{settings, tenancy, tokens};
+use crate::services::{settings, tokens};
 
 const VERIFY_KIND: &str = "email_verify";
 const RESET_KIND: &str = "password_reset";
@@ -64,12 +64,10 @@ fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
-/// Codes are stored as a keyed hash bound to the tenant and the address.
-fn code_hash(tenant: Option<i64>, email: &str, code: &str) -> String {
+/// Codes are stored as a keyed hash bound to the address.
+fn code_hash(email: &str, code: &str) -> String {
     let key = std::env::var("APP_KEY").unwrap_or_default();
-    hex::encode(Sha256::digest(
-        format!("{key}:email:{}:{email}:{code}", tenant.unwrap_or(0)).as_bytes(),
-    ))
+    hex::encode(Sha256::digest(format!("{key}:email:{email}:{code}").as_bytes()))
 }
 
 /// A password nobody knows, for accounts that sign in another way.
@@ -96,7 +94,6 @@ fn redirect_for(asked: Option<&str>, id: &Identity) -> laravel::Result<Option<St
 /// address has an account, so a `429` reveals nothing.
 async fn reserve_send(
     engine: &Engine,
-    tenant: Option<i64>,
     email: &str,
     purpose: EmailPurpose,
     ip: &str,
@@ -104,9 +101,8 @@ async fn reserve_send(
 ) -> laravel::Result<i64> {
     let recent: Vec<i64> = sqlx::query_scalar(
         "SELECT extract(epoch FROM created_at)::bigint FROM majan_email_challenges
-         WHERE coalesce(tenant_id, 0) = coalesce($1, 0) AND email = $2 AND created_at > now() - interval '1 hour'",
+         WHERE email = $1 AND created_at > now() - interval '1 hour'",
     )
-    .bind(tenant)
     .bind(email)
     .fetch_all(engine.pool())
     .await
@@ -115,12 +111,11 @@ async fn reserve_send(
         .can_send(now_secs(), &recent)
         .map_err(|e| laravel::abort_with(429, e.to_string()))?;
     sqlx::query_scalar(
-        "INSERT INTO majan_email_challenges (tenant_id, email, purpose, code_hash, ip) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        "INSERT INTO majan_email_challenges (email, purpose, code_hash, ip) VALUES ($1, $2, $3, $4) RETURNING id",
     )
-    .bind(tenant)
     .bind(email)
     .bind(purpose.as_str())
-    .bind(code.map(|c| code_hash(tenant, email, c)))
+    .bind(code.map(|c| code_hash(email, c)))
     .bind(ip)
     .fetch_one(engine.pool())
     .await
@@ -171,24 +166,18 @@ async fn signup_role_exists(engine: &Engine, role: &str) -> laravel::Result<bool
         .map_err(db)
 }
 
-/// (id, pending, active) of the tenant's account with this address.
-async fn account(engine: &Engine, tenant: Option<i64>, email: &str) -> laravel::Result<Option<(i64, bool, bool)>> {
-    sqlx::query_as(
-        "SELECT id, signup_pending, active FROM users WHERE email = $1 AND coalesce(tenant_id, 0) = coalesce($2, 0)",
-    )
-    .bind(email)
-    .bind(tenant)
-    .fetch_optional(engine.pool())
-    .await
-    .map_err(db)
+/// (id, pending, active) of the account with this address.
+async fn account(engine: &Engine, email: &str) -> laravel::Result<Option<(i64, bool, bool)>> {
+    sqlx::query_as("SELECT id, signup_pending, active FROM users WHERE email = $1")
+        .bind(email)
+        .fetch_optional(engine.pool())
+        .await
+        .map_err(db)
 }
 
-/// Payload of a long token, checked against the tenant of this request.
-fn payload_for(p: Option<Value>, tenant: Option<i64>) -> laravel::Result<Value> {
-    match p {
-        Some(p) if p.get("tenant").and_then(Value::as_i64) == tenant => Ok(p),
-        _ => Err(laravel::abort_with(422, "the link is invalid or expired")),
-    }
+/// Payload of a long token.
+fn payload_for(p: Option<Value>) -> laravel::Result<Value> {
+    p.ok_or_else(|| laravel::abort_with(422, "the link is invalid or expired"))
 }
 
 // ---- sign-up -------------------------------------------------------------------
@@ -231,16 +220,15 @@ pub async fn register(engine: Inject<Engine>, request: Request) -> laravel::Resu
     if !signup_role_exists(&engine, &id.signup_role).await? {
         laravel::abort!(503, "sign-up is not available: its role is missing");
     }
-    let tenant = tenancy::app_tenant()?;
     // Hashed on every path, so timing does not tell whether the address is known.
     let password = hash::make(&input.password).await?.as_str().to_owned();
 
-    let existing = account(&engine, tenant, &email).await?;
+    let existing = account(&engine, &email).await?;
     let purpose = match existing {
         Some((_, false, _)) => EmailPurpose::Exists,
         _ => EmailPurpose::Verify,
     };
-    reserve_send(&engine, tenant, &email, purpose, &request.ip().to_string(), None).await?;
+    reserve_send(&engine, &email, purpose, &request.ip().to_string(), None).await?;
 
     let user_id = match existing {
         Some((uid, true, _)) => Some(uid),
@@ -253,15 +241,14 @@ pub async fn register(engine: Inject<Engine>, request: Request) -> laravel::Resu
         None => {
             let unusable = unusable_password().await?;
             let created: Option<i64> = sqlx::query_scalar(
-                "INSERT INTO users (name, email, password, role, tenant_id, active, signup_pending, created_at, updated_at)
-                 VALUES ($1, $2, $3, $4, $5, true, true, now(), now())
+                "INSERT INTO users (name, email, password, role, active, signup_pending, created_at, updated_at)
+                 VALUES ($1, $2, $3, $4, true, true, now(), now())
                  ON CONFLICT DO NOTHING RETURNING id",
             )
             .bind(name)
             .bind(&email)
             .bind(&unusable)
             .bind(&id.signup_role)
-            .bind(tenant)
             .fetch_optional(engine.pool())
             .await
             .map_err(db)?;
@@ -271,7 +258,7 @@ pub async fn register(engine: Inject<Engine>, request: Request) -> laravel::Resu
     };
     if let Some(uid) = user_id {
         let token = random_secret(32);
-        let payload = json!({ "user_id": uid, "tenant": tenant, "email": email, "password": password });
+        let payload = json!({ "user_id": uid, "email": email, "password": password });
         challenges::put(VERIFY_KIND, &token, &payload, VERIFY_MINUTES * 60).await?;
         let link = link_or_token(redirect.as_deref(), EmailPurpose::Verify, &token)?;
         mail(&engine, email, EmailPurpose::Verify, None, Some(link), VERIFY_MINUTES).await?;
@@ -289,8 +276,7 @@ struct TokenInput {
 /// at sign-up and starts a session.
 pub async fn verify(engine: Inject<Engine>, request: Request) -> laravel::Result<Json<Value>> {
     let input: TokenInput = input(&request)?;
-    let tenant = tenancy::app_tenant()?;
-    let p = payload_for(challenges::take(VERIFY_KIND, input.token.trim()).await?, tenant)?;
+    let p = payload_for(challenges::take(VERIFY_KIND, input.token.trim()).await?)?;
     let uid = p.get("user_id").and_then(Value::as_i64).unwrap_or(0);
     let done: Option<i64> = sqlx::query_scalar(
         "UPDATE users SET password = $1, email_verified_at = now(), signup_pending = false, updated_at = now()
@@ -338,19 +324,10 @@ pub async fn forgot(engine: Inject<Engine>, request: Request) -> laravel::Result
     let id = settings::identity(&engine).await?;
     let email = normalize_email(&input.email).map_err(error::core)?;
     let redirect = redirect_for(input.redirect.as_deref(), &id)?;
-    let tenant = tenancy::app_tenant()?;
-    reserve_send(
-        &engine,
-        tenant,
-        &email,
-        EmailPurpose::Reset,
-        &request.ip().to_string(),
-        None,
-    )
-    .await?;
+    reserve_send(&engine, &email, EmailPurpose::Reset, &request.ip().to_string(), None).await?;
     let token = random_secret(32);
-    if let Some((uid, false, true)) = account(&engine, tenant, &email).await? {
-        let payload = json!({ "user_id": uid, "tenant": tenant, "email": email });
+    if let Some((uid, false, true)) = account(&engine, &email).await? {
+        let payload = json!({ "user_id": uid, "email": email });
         challenges::put(RESET_KIND, &token, &payload, RESET_MINUTES * 60).await?;
         let link = link_or_token(redirect.as_deref(), EmailPurpose::Reset, &token)?;
         mail(&engine, email, EmailPurpose::Reset, None, Some(link), RESET_MINUTES).await?;
@@ -371,8 +348,7 @@ pub async fn reset(engine: Inject<Engine>, request: Request) -> laravel::Result<
     // Checked before the token is used, so a weak password does not burn it.
     let min = usize::from(settings::security(&engine).await?.app_password_min);
     check_password(&input.password, min).map_err(error::core)?;
-    let tenant = tenancy::app_tenant()?;
-    let p = payload_for(challenges::take(RESET_KIND, input.token.trim()).await?, tenant)?;
+    let p = payload_for(challenges::take(RESET_KIND, input.token.trim()).await?)?;
     let uid = p.get("user_id").and_then(Value::as_i64).unwrap_or(0);
     let password = hash::make(&input.password).await?.as_str().to_owned();
     let done: Option<i64> = sqlx::query_scalar(
@@ -412,19 +388,17 @@ pub async fn send_code(engine: Inject<Engine>, request: Request) -> laravel::Res
     }
     let email = normalize_email(&input.email).map_err(error::core)?;
     let redirect = redirect_for(input.redirect.as_deref(), &id)?;
-    let tenant = tenancy::app_tenant()?;
     let policy = code_policy();
     let code = policy.code_from(&mut || rand::rng().next_u32());
     let challenge = reserve_send(
         &engine,
-        tenant,
         &email,
         EmailPurpose::Login,
         &request.ip().to_string(),
         Some(&code),
     )
     .await?;
-    let can_sign_in = match account(&engine, tenant, &email).await? {
+    let can_sign_in = match account(&engine, &email).await? {
         Some((_, _, active)) => active,
         None => id.email_signup && signup_domain_allowed(&email, &id.signup_domains),
     };
@@ -432,7 +406,7 @@ pub async fn send_code(engine: Inject<Engine>, request: Request) -> laravel::Res
         let link = match redirect {
             Some(r) => {
                 let token = random_secret(32);
-                let payload = json!({ "challenge": challenge, "tenant": tenant, "email": email });
+                let payload = json!({ "challenge": challenge, "email": email });
                 challenges::put(LOGIN_KIND, &token, &payload, policy.ttl_seconds).await?;
                 Some(email_link(&r, EmailPurpose::Login, &token).map_err(error::core)?)
             }
@@ -470,11 +444,10 @@ pub async fn verify_code(engine: Inject<Engine>, request: Request) -> laravel::R
     if !id.email_code_login {
         laravel::abort!(403, "sign-in with an email code is disabled");
     }
-    let tenant = tenancy::app_tenant()?;
     let policy = code_policy();
     let email = match (&input.token, &input.email, &input.code) {
         (Some(token), None, None) => {
-            let p = payload_for(challenges::take(LOGIN_KIND, token.trim()).await?, tenant)?;
+            let p = payload_for(challenges::take(LOGIN_KIND, token.trim()).await?)?;
             // The code of the same email is used up with the link.
             let used: Option<String> = sqlx::query_scalar(
                 "UPDATE majan_email_challenges SET consumed_at = now()
@@ -489,12 +462,12 @@ pub async fn verify_code(engine: Inject<Engine>, request: Request) -> laravel::R
         }
         (None, Some(email), Some(code)) => {
             let email = normalize_email(email).map_err(error::core)?;
-            check_code(&engine, tenant, &email, code, &policy).await?;
+            check_code(&engine, &email, code, &policy).await?;
             email
         }
         _ => laravel::abort!(422, "send either email and code, or token"),
     };
-    let uid = match account(&engine, tenant, &email).await? {
+    let uid = match account(&engine, &email).await? {
         Some((_, _, false)) => laravel::abort!(403, "this account is disabled"),
         Some((uid, pending, true)) => {
             // Proof of the inbox confirms the address. A pending sign-up's
@@ -517,15 +490,14 @@ pub async fn verify_code(engine: Inject<Engine>, request: Request) -> laravel::R
             }
             let name = email.split('@').next().unwrap_or_default().to_owned();
             let created: Option<i64> = sqlx::query_scalar(
-                "INSERT INTO users (name, email, password, role, tenant_id, active, email_verified_at, created_at, updated_at)
-                 VALUES ($1, $2, $3, $4, $5, true, now(), now(), now())
+                "INSERT INTO users (name, email, password, role, active, email_verified_at, created_at, updated_at)
+                 VALUES ($1, $2, $3, $4, true, now(), now(), now())
                  ON CONFLICT DO NOTHING RETURNING id",
             )
             .bind(&name)
             .bind(&email)
             .bind(unusable_password().await?)
             .bind(&id.signup_role)
-            .bind(tenant)
             .fetch_optional(engine.pool())
             .await
             .map_err(db)?;
@@ -542,19 +514,12 @@ pub async fn verify_code(engine: Inject<Engine>, request: Request) -> laravel::R
 
 /// Checks the latest code of the address, counting the attempt first so
 /// parallel guesses each count.
-async fn check_code(
-    engine: &Engine,
-    tenant: Option<i64>,
-    email: &str,
-    code: &str,
-    policy: &OtpPolicy,
-) -> laravel::Result<()> {
+async fn check_code(engine: &Engine, email: &str, code: &str, policy: &OtpPolicy) -> laravel::Result<()> {
     let row: Option<(i64, Option<String>, i64)> = sqlx::query_as(
         "SELECT id, code_hash, extract(epoch FROM created_at)::bigint FROM majan_email_challenges
-         WHERE coalesce(tenant_id, 0) = coalesce($1, 0) AND email = $2 AND purpose = 'login' AND consumed_at IS NULL
+         WHERE email = $1 AND purpose = 'login' AND consumed_at IS NULL
          ORDER BY id DESC LIMIT 1",
     )
-    .bind(tenant)
     .bind(email)
     .fetch_optional(engine.pool())
     .await
@@ -580,7 +545,7 @@ async fn check_code(
         attempts: (reserved - 1).clamp(0, 255) as u8,
     };
     let digits: String = code.chars().filter(char::is_ascii_digit).collect();
-    match policy.verify(&mut ch, &code_hash(tenant, email, &digits), now_secs()) {
+    match policy.verify(&mut ch, &code_hash(email, &digits), now_secs()) {
         OtpOutcome::Valid => {}
         OtpOutcome::Wrong { remaining } => laravel::abort!(422, "wrong code, {remaining} attempts left"),
         OtpOutcome::Expired => laravel::abort!(410, "the code expired, request a new one"),

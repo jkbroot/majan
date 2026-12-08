@@ -1,6 +1,6 @@
 //! System settings changed from the panel, stored in the database and laid
 //! over the install profile (`majan.toml`). Only settings that are safe to
-//! change on a running install live here; tenancy, storage disks, the mailer
+//! change on a running install live here; storage disks, the mailer
 //! and every secret stay in the profile and the environment.
 //!
 //! Content languages: every translatable field stores one value per locale
@@ -766,7 +766,6 @@ mod tests {
         assert!(check(&p, &with(json!({"project_name": " "})), &c).is_err());
         assert!(check(&p, &with(json!({"project_name": " x"})), &c).is_err());
         assert!(check(&p, &with(json!({"project_name": "x".repeat(MAX_PROJECT_NAME + 1)})), &c).is_err());
-        assert!(serde_json::from_value::<Settings>(json!({"tenancy": "single"})).is_err());
     }
 
     #[test]

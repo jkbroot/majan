@@ -15,7 +15,6 @@ import type { Linker } from '@/features/panels/runtime/widget-view'
 import { type NavItem, type PanelDef, pick, type Target } from '@/features/panels/types'
 import { api, ApiError, setRewrite } from '@/lib/api'
 import { cn } from '@/lib/cn'
-import { useServerInfo } from '@/lib/server-info'
 import { collectionLabel, useCollections } from '@/lib/schema'
 import type { Collection } from '@/lib/types'
 
@@ -102,16 +101,14 @@ function Sidebar({ ctx, onNavigate }: { ctx: Ctx; onNavigate: () => void }) {
   const [switching, setSwitching] = useState(false)
   const title = pick(ctx.def.title, locale, ctx.key)
   const many = (panels.data?.length ?? 0) > 1
-  const brand = useServerInfo().data?.branding ?? null
 
   return (
     <div className="flex h-full flex-col">
       <div className="relative border-b p-3">
         <button type="button" disabled={!many} onClick={() => setSwitching(!switching)} className="flex w-full items-center gap-3 rounded-lg p-1.5 text-start enabled:cursor-pointer enabled:hover:bg-muted">
-          <span className="grid size-9 shrink-0 place-items-center rounded-lg border bg-card"><img src={brand?.logo ?? `${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-6 object-contain" /></span>
+          <span className="grid size-9 shrink-0 place-items-center rounded-lg border bg-card"><img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-6 object-contain" /></span>
           <span className="min-w-0 flex-1">
             <span className="block truncate font-semibold">{title}</span>
-            {brand && <span className="block truncate text-xs text-muted-foreground">{brand.name}</span>}
           </span>
           {many && <ChevronsUpDown className="size-4 text-muted-foreground" />}
         </button>
@@ -182,9 +179,7 @@ export function PanelShell() {
   }
   const opened = useQuery({ queryKey: ['panel', key], queryFn: () => api.get<{ data: Opened }>(`/panel/${key}`).then((r) => r.data), retry: false })
   const collections = useCollections()
-  // The tenant's colour wins over the panel's, so each tenant keeps its identity.
-  const tenantColor = useServerInfo().data?.branding?.color
-  useBrand(tenantColor ?? opened.data?.panel.color)
+  useBrand(opened.data?.panel.color)
   useEffect(() => setOpen(false), [location.pathname])
 
   const ctx = useMemo<Ctx | null>(() => {

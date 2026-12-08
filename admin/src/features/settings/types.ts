@@ -67,8 +67,6 @@ export interface SettingsData {
     retention_days: [number, number]
   }
   fixed: {
-    tenancy: string
-    tenant_resolution: string
     features: string[]
     disks: { name: string; driver: string; visibility: 'public' | 'private' }[]
     mailer: string

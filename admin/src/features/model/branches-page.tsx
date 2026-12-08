@@ -12,11 +12,11 @@ import { Dialog } from '@/components/ui/dialog'
 import { FormRow, Input } from '@/components/ui/input'
 import { Badge, EmptyState, ErrorNote, PageHeader, Skeleton } from '@/components/ui/misc'
 import { Switch } from '@/components/ui/switch'
-import { useIsPlatformAdmin } from '@/features/tenants/use-tenants'
 import { api, ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { formatDate } from '@/lib/interfaces'
 import type { DatabaseBranch } from '@/lib/types'
+import { useIsSuperAdmin } from '@/providers/auth'
 
 import { type SchemaDiff, SchemaDiffView } from './schema-diff'
 
@@ -40,7 +40,7 @@ const message = (e: unknown) => (e instanceof ApiError ? e.message : String(e))
 
 export function BranchesPage() {
   const { t } = useTranslation()
-  const platform = useIsPlatformAdmin()
+  const superAdmin = useIsSuperAdmin()
   const [open, setOpen] = useState<string | null>(null)
   const [removing, setRemoving] = useState<DatabaseBranch | null>(null)
   // The branch the preview command names: the one open, else the newest made here.
@@ -49,10 +49,10 @@ export function BranchesPage() {
   const list = useQuery({
     queryKey: BRANCHES_KEY,
     queryFn: () => api.get<BranchList>('/admin/branches'),
-    enabled: platform,
+    enabled: superAdmin,
   })
 
-  if (!platform) return <><PageHeader title={t('branches.title')} /><ErrorNote>{t('settings.platform_only')}</ErrorNote></>
+  if (!superAdmin) return <><PageHeader title={t('branches.title')} /><ErrorNote>{t('settings.platform_only')}</ErrorNote></>
 
   const current = list.data?.current ?? null
   const branches = list.data?.data ?? []

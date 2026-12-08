@@ -4,8 +4,8 @@
 //! The built-in templates live in `crates/majan-core/templates/*.json`; a
 //! project can also be exported as a template and applied elsewhere.
 //! Applying never changes what exists: any name clash refuses the whole
-//! template before the first write. Secrets (API keys, webhook secrets),
-//! users and tenants are never part of a template.
+//! template before the first write. Secrets (API keys, webhook secrets)
+//! and users are never part of a template.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -450,13 +450,8 @@ impl Template {
     /// relations to collections that do not exist yet (cycles, aliases) are
     /// added afterwards, and reverse aliases are left to the field that
     /// declares them.
-    pub fn plan_schema(
-        &self,
-        dialect: &dyn Dialect,
-        catalog: &Catalog,
-        tenant_column: bool,
-    ) -> CoreResult<SchemaPlan> {
-        plan_schema(dialect, catalog, tenant_column, &self.collections)
+    pub fn plan_schema(&self, dialect: &dyn Dialect, catalog: &Catalog) -> CoreResult<SchemaPlan> {
+        plan_schema(dialect, catalog, &self.collections)
     }
 }
 
@@ -498,7 +493,6 @@ fn defer_rank(f: &Field) -> u8 {
 pub fn plan_schema(
     dialect: &dyn Dialect,
     catalog: &Catalog,
-    tenant_column: bool,
     collections: &[Collection],
 ) -> CoreResult<SchemaPlan> {
     let generated = generated_aliases(collections);
@@ -568,13 +562,13 @@ pub fn plan_schema(
             }
         }
         c.fields = keep;
-        let plan = Planner::new(dialect, &cat, tenant_column).create_collection(c)?;
+        let plan = Planner::new(dialect, &cat).create_collection(c)?;
         absorb(&mut cat, plan, &mut out, &mut touched);
     }
 
     deferred.sort_by_key(|(_, f)| defer_rank(f));
     for (owner, f) in deferred {
-        let plan = Planner::new(dialect, &cat, tenant_column).add_field(&owner, f)?;
+        let plan = Planner::new(dialect, &cat).add_field(&owner, f)?;
         absorb(&mut cat, plan, &mut out, &mut touched);
     }
     out.upsert = touched.iter().filter_map(|n| cat.get(n).cloned()).collect();
@@ -660,33 +654,31 @@ mod tests {
             t.validate().unwrap_or_else(|e| panic!("{}: {e}", t.id));
             let preview = t.preview(&all_features());
             assert!(preview.can_apply(), "{}: {preview:?}", t.id);
-            for tenant in [false, true] {
-                let plan = t
-                    .plan_schema(&Postgres, &files_catalog(), tenant)
-                    .unwrap_or_else(|e| panic!("{} (tenant {tenant}): {e}", t.id));
-                for c in &t.collections {
-                    let stored = plan
-                        .upsert
-                        .iter()
-                        .find(|u| u.name == c.name)
-                        .unwrap_or_else(|| panic!("{} planned", c.name));
-                    for f in &c.fields {
-                        assert!(
-                            stored.find_field(f.name.as_str()).is_some(),
-                            "{}.{} planned",
-                            c.name,
-                            f.name
-                        );
-                    }
+            let plan = t
+                .plan_schema(&Postgres, &files_catalog())
+                .unwrap_or_else(|e| panic!("{}: {e}", t.id));
+            for c in &t.collections {
+                let stored = plan
+                    .upsert
+                    .iter()
+                    .find(|u| u.name == c.name)
+                    .unwrap_or_else(|| panic!("{} planned", c.name));
+                for f in &c.fields {
+                    assert!(
+                        stored.find_field(f.name.as_str()).is_some(),
+                        "{}.{} planned",
+                        c.name,
+                        f.name
+                    );
                 }
-                assert!(
-                    plan.ddl
-                        .iter()
-                        .filter(|s| s.starts_with("CREATE TABLE"))
-                        .count()
-                        >= t.collections.len()
-                );
             }
+            assert!(
+                plan.ddl
+                    .iter()
+                    .filter(|s| s.starts_with("CREATE TABLE"))
+                    .count()
+                    >= t.collections.len()
+            );
         }
     }
 
@@ -709,7 +701,7 @@ mod tests {
 
     #[test]
     fn cycles_and_reverse_aliases_are_planned_once() {
-        let plan = plan_schema(&Postgres, &files_catalog(), false, &two_way()).unwrap();
+        let plan = plan_schema(&Postgres, &files_catalog(), &two_way()).unwrap();
         let get = |n: &str| plan.upsert.iter().find(|c| c.name.as_str() == n).unwrap();
         // Reverse aliases come from the declaring field, exactly once.
         assert_eq!(
@@ -752,7 +744,7 @@ mod tests {
                 f.nullable = false;
             }
         }
-        let err = plan_schema(&Postgres, &files_catalog(), false, &cs).unwrap_err();
+        let err = plan_schema(&Postgres, &files_catalog(), &cs).unwrap_err();
         assert!(err.to_string().contains("cycle"), "{err}");
     }
 

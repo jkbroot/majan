@@ -22,7 +22,7 @@ const SAMPLE = `# Ask for exactly the fields you need, relations included.
   }
 }`
 
-/** Runs GraphQL as the signed-in admin (same policies and tenant as the panel). */
+/** Runs GraphQL as the signed-in admin (same policies as the panel). */
 export function GraphqlConsole() {
   const { t } = useTranslation()
   const [query, setQuery] = useState(SAMPLE)
