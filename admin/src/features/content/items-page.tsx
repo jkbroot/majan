@@ -122,6 +122,7 @@ function CollectionPage({ collection: c, bookmark, missing, onDiscard, locale }:
   const props: ViewProps = {
     collection: c, all, locale, contentLocale, search, sort: effectiveSort, filter: shownFilter,
     onSort: (f) => setSort([effectiveSort === f ? `-${f}` : f]),
+    onSortTo: (v) => setSort([v]),
     empty: filter || search
       ? <EmptyState icon={Filter} title={t('bookmarks.no_match')} action={<Button variant="outline" onClick={() => { setFilter(null); setSearch('') }}>{t('bookmarks.clear_all')}</Button>} />
       : <EmptyState icon={Inbox} title={t('items.empty')} action={<Link to={`/content/${c.name}/new`}><Button><Plus />{t('content.new_item')}</Button></Link>} />,
@@ -194,7 +195,7 @@ function CollectionPage({ collection: c, bookmark, missing, onDiscard, locale }:
             <Button variant="outline" size="icon" aria-label={t('layouts.options')} onClick={() => setOptions(true)}><SlidersHorizontal /></Button>
           </div>
         </div>
-        {layout.type === 'table' && <TableView {...props} columns={layout.columns} />}
+        {layout.type === 'table' && <TableView {...props} columns={layout.columns} onColumns={(columns) => setLayout({ type: 'table', columns })} />}
         {layout.type === 'cards' && <CardsView {...props} title={layout.title} subtitle={layout.subtitle} image={layout.image} />}
         {layout.type === 'kanban' && <KanbanView {...props} group={layout.group} title={layout.title} />}
         {layout.type === 'calendar' && <CalendarView {...props} start={layout.start} end={layout.end} title={layout.title} />}

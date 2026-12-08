@@ -1,7 +1,7 @@
 // Layouts that page through the items: the table and the cards.
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { GripVertical, ImageOff } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowDown, ArrowUp, ChevronDown, EyeOff, GripVertical, ImageOff, Rows3, Rows4 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 
@@ -30,6 +30,8 @@ export interface ViewProps {
   /** The reader's filter (from the filter sheet or a saved view). */
   filter: FilterJson | null
   onSort: (field: string) => void
+  /** Sets the sort directly (`name` or `-name`). */
+  onSortTo?: (sort: string) => void
   /** Shown when there is nothing to list. */
   empty: React.ReactNode
 }
@@ -69,10 +71,11 @@ function usePage(c: Collection, fields: string, search: string, sort: string, fi
   return { q, page, setPage, total: q.data?.meta.total ?? 0 }
 }
 
-function Pager({ page, setPage, total, limit }: { page: number; setPage: (p: number) => void; total: number; limit: number }) {
+function Pager({ page, setPage, total, limit, children }: { page: number; setPage: (p: number) => void; total: number; limit: number; children?: React.ReactNode }) {
   const { t } = useTranslation()
   return (
     <div className="flex items-center justify-end gap-2 border-t p-3">
+      {children}
       <span className="me-auto text-sm text-muted-foreground">{t('items.total', { count: total })}</span>
       <Button variant="outline" size="sm" disabled={page === 0} onClick={() => setPage(page - 1)}>{t('items.prev')}</Button>
       <Button variant="outline" size="sm" disabled={(page + 1) * limit >= total} onClick={() => setPage(page + 1)}>{t('items.next')}</Button>
@@ -80,7 +83,11 @@ function Pager({ page, setPage, total, limit }: { page: number; setPage: (p: num
   )
 }
 
-export function TableView({ collection: c, all, locale, contentLocale, search, sort, filter, onSort, empty, columns: chosen }: ViewProps & { columns?: string[] }) {
+export function TableView({ collection: c, all, locale, contentLocale, search, sort, filter, onSort, onSortTo, empty, columns: chosen, onColumns }: ViewProps & {
+  columns?: string[]
+  /** Saves a new column order or set (the reader's own layout). */
+  onColumns?: (columns: string[]) => void
+}) {
   const navigate = useNavigate()
   const columns: Field[] = useMemo(() => {
     const picked = (chosen ?? []).map((n) => fieldOf(c, n)).filter((f): f is Field => !!f)
@@ -88,8 +95,24 @@ export function TableView({ collection: c, all, locale, contentLocale, search, s
   }, [c, chosen])
   const fields = fieldsParam(c, columns.map((f) => f.name))
   const { q, page, setPage, total } = usePage(c, fields, search, sort, filter, contentLocale, PAGE)
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const qc = useQueryClient()
+  const [widths, setWidth] = useWidths(c.name)
+  const [density, setDensity] = useDensity()
+  const cell = density === 'compact' ? 'py-1.5' : 'py-2.5'
+  const shownCols = columns.filter((f) => f.name !== 'id')
+  // Column drag: the dragged column's name, and whether a resize is under way.
+  const [draggedCol, setDraggedCol] = useState<string | null>(null)
+  const resizing = useRef(false)
+  const moveColumn = (from: string, to: string) => {
+    if (!onColumns || from === to) return
+    const names = shownCols.map((f) => f.name)
+    const [n] = names.splice(names.indexOf(from), 1)
+    names.splice(names.indexOf(to), 0, n)
+    onColumns(names)
+  }
+  const hideColumn = onColumns && shownCols.length > 1 ? (name: string) => onColumns(shownCols.map((f) => f.name).filter((n) => n !== name)) : undefined
+  const rtl = i18n.dir() === 'rtl'
   // Drag-and-drop order: only while the list is sorted by the sort field.
   const manual = !!c.meta?.sort && sort === c.meta.sort
   const [dragged, setDragged] = useState<number | null>(null)
@@ -147,13 +170,41 @@ export function TableView({ collection: c, all, locale, contentLocale, search, s
               <th className="w-16 px-4 py-2.5 text-start font-medium">
                 <button type="button" className="cursor-pointer" onClick={() => onSort('id')}>id{sortMark('id')}</button>
               </th>
-              {columns.filter((f) => f.name !== 'id').map((f) => (
-                <th key={f.name} className="px-4 py-2.5 text-start font-medium">
-                  {f.relation || f.type === 'alias' || f.type === 'encrypted' ? fieldLabel(f, locale) : (
-                    <button type="button" className="cursor-pointer" onClick={() => onSort(f.name)}>{fieldLabel(f, locale)}{sortMark(f.name)}</button>
-                  )}
-                </th>
-              ))}
+              {shownCols.map((f) => {
+                const sortable = !(f.relation || f.type === 'alias' || f.type === 'encrypted')
+                const width = widths[f.name]
+                return (
+                  <th key={f.name} style={width ? { width, minWidth: width, maxWidth: width } : undefined}
+                    className={cn('group/th relative px-4 py-2.5 text-start font-medium', draggedCol === f.name && 'opacity-50')}
+                    draggable={!!onColumns}
+                    onDragStart={(e) => {
+                      if (resizing.current) return e.preventDefault()
+                      e.dataTransfer.effectAllowed = 'move'
+                      setDraggedCol(f.name)
+                    }}
+                    onDragEnd={() => setDraggedCol(null)}
+                    onDragOver={(e) => { if (draggedCol) e.preventDefault() }}
+                    onDrop={(e) => { e.preventDefault(); if (draggedCol) moveColumn(draggedCol, f.name); setDraggedCol(null) }}>
+                    <div className="flex items-center gap-1">
+                      {sortable ? (
+                        <button type="button" className="min-w-0 cursor-pointer truncate" onClick={() => onSort(f.name)}>{fieldLabel(f, locale)}{sortMark(f.name)}</button>
+                      ) : <span className="min-w-0 truncate">{fieldLabel(f, locale)}</span>}
+                      <ColumnMenu
+                        label={fieldLabel(f, locale)}
+                        onSort={sortable && onSortTo ? (desc) => onSortTo(desc ? `-${f.name}` : f.name) : undefined}
+                        onHide={hideColumn ? () => hideColumn(f.name) : undefined}
+                      />
+                    </div>
+                    <ResizeHandle
+                      label={fieldLabel(f, locale)}
+                      rtl={rtl}
+                      onStart={(on) => { resizing.current = on }}
+                      onResize={(w) => setWidth(f.name, w)}
+                      onReset={() => setWidth(f.name, null)}
+                    />
+                  </th>
+                )
+              })}
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -184,9 +235,10 @@ export function TableView({ collection: c, all, locale, contentLocale, search, s
                     </button>
                   </td>
                 )}
-                <td className="px-4 py-2.5 text-muted-foreground tabular-nums">{row.id}</td>
-                {columns.filter((f) => f.name !== 'id').map((f) => (
-                  <td key={f.name} className="max-w-64 truncate px-4 py-2.5">
+                <td className={cn('px-4 text-muted-foreground tabular-nums', cell)}>{row.id}</td>
+                {shownCols.map((f) => (
+                  <td key={f.name} style={widths[f.name] ? { maxWidth: widths[f.name] } : undefined}
+                    className={cn('truncate px-4', cell, !widths[f.name] && 'max-w-64')}>
                     {inlineEditable(f) ? (
                       <InlineCell collection={c} field={f} row={row}><DisplayValue field={f} value={row[f.name]} locale={locale} all={all} /></InlineCell>
                     ) : <DisplayValue field={f} value={row[f.name]} locale={locale} all={all} />}
@@ -197,8 +249,142 @@ export function TableView({ collection: c, all, locale, contentLocale, search, s
           </tbody>
         </table>
       </div>
-      <Pager page={page} setPage={setPage} total={total} limit={PAGE} />
+      <Pager page={page} setPage={setPage} total={total} limit={PAGE}>
+        <div className="flex rounded-md border p-0.5" role="group" aria-label={t('table.density')}>
+          {(['comfortable', 'compact'] as const).map((d) => {
+            const Icon = d === 'compact' ? Rows4 : Rows3
+            return (
+              <button key={d} type="button" aria-pressed={density === d} title={t(`table.${d}`)} aria-label={t(`table.${d}`)}
+                onClick={() => setDensity(d)}
+                className={cn('grid size-7 place-items-center rounded text-muted-foreground hover:text-foreground [&_svg]:size-4', density === d && 'bg-muted text-foreground')}>
+                <Icon />
+              </button>
+            )
+          })}
+        </div>
+      </Pager>
     </>
+  )
+}
+
+const MIN_WIDTH = 64
+const MAX_WIDTH = 800
+
+/** Column widths of a collection's table, kept in this browser. */
+function useWidths(collection: string): [Record<string, number>, (field: string, width: number | null) => void] {
+  const key = `majan.widths.${collection}`
+  const read = () => {
+    try {
+      const v = JSON.parse(localStorage.getItem(key) ?? '{}') as unknown
+      return v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, number> : {}
+    } catch {
+      return {}
+    }
+  }
+  const [widths, setWidths] = useState<Record<string, number>>(read)
+  const set = useCallback((field: string, width: number | null) => {
+    setWidths((prev) => {
+      const next = { ...prev }
+      if (width === null) delete next[field]
+      else next[field] = Math.round(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width)))
+      localStorage.setItem(key, JSON.stringify(next))
+      return next
+    })
+  }, [key])
+  return [widths, set]
+}
+
+type Density = 'comfortable' | 'compact'
+
+/** Row height of every table, kept in this browser. */
+function useDensity(): [Density, (d: Density) => void] {
+  const [density, setDensity] = useState<Density>(() => (localStorage.getItem('majan.density') === 'compact' ? 'compact' : 'comfortable'))
+  return [density, (d) => {
+    localStorage.setItem('majan.density', d)
+    setDensity(d)
+  }]
+}
+
+/** The edge of a header cell: drag to resize, arrows by keyboard, double-click to reset. */
+function ResizeHandle({ label, rtl, onStart, onResize, onReset }: {
+  label: string
+  rtl: boolean
+  onStart: (on: boolean) => void
+  onResize: (width: number) => void
+  onReset: () => void
+}) {
+  const { t } = useTranslation()
+  const ref = useRef<HTMLSpanElement>(null)
+  const width = () => ref.current?.parentElement?.getBoundingClientRect().width ?? 0
+  return (
+    <span ref={ref} role="separator" aria-orientation="vertical" tabIndex={0} aria-label={t('table.resize', { column: label })}
+      className="absolute inset-y-0 end-0 z-10 w-2 cursor-col-resize touch-none after:absolute after:inset-y-2 after:end-0 after:w-px after:bg-border hover:after:w-0.5 hover:after:bg-primary focus-visible:outline-none focus-visible:after:w-0.5 focus-visible:after:bg-primary"
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => { e.stopPropagation(); onReset() }}
+      onKeyDown={(e) => {
+        const grow = rtl ? 'ArrowLeft' : 'ArrowRight'
+        const shrink = rtl ? 'ArrowRight' : 'ArrowLeft'
+        if (e.key === grow || e.key === shrink) {
+          e.preventDefault()
+          onResize(width() + (e.key === grow ? 16 : -16))
+        }
+      }}
+      onPointerDown={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        const startX = e.clientX
+        const start = width()
+        onStart(true)
+        const el = e.currentTarget
+        el.setPointerCapture(e.pointerId)
+        const move = (ev: PointerEvent) => onResize(start + (rtl ? startX - ev.clientX : ev.clientX - startX))
+        const up = () => {
+          onStart(false)
+          el.removeEventListener('pointermove', move)
+          el.removeEventListener('pointerup', up)
+          el.removeEventListener('pointercancel', up)
+        }
+        el.addEventListener('pointermove', move)
+        el.addEventListener('pointerup', up)
+        el.addEventListener('pointercancel', up)
+      }} />
+  )
+}
+
+/** A header cell's menu: sort either way, hide the column. */
+function ColumnMenu({ label, onSort, onHide }: { label: string; onSort?: (desc: boolean) => void; onHide?: () => void }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const away = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('mousedown', away)
+    document.addEventListener('keydown', esc)
+    return () => {
+      document.removeEventListener('mousedown', away)
+      document.removeEventListener('keydown', esc)
+    }
+  }, [open])
+  if (!onSort && !onHide) return null
+  const item = 'flex w-full items-center gap-2 rounded px-2 py-1.5 text-start text-sm font-normal text-foreground hover:bg-muted [&_svg]:size-4 [&_svg]:text-muted-foreground'
+  const pick = (fn: () => void) => () => { setOpen(false); fn() }
+  return (
+    <div ref={box} className="relative shrink-0">
+      <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={t('table.menu', { column: label })}
+        onClick={() => setOpen((o) => !o)}
+        className={cn('grid size-6 place-items-center rounded text-muted-foreground opacity-0 hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover/th:opacity-100 [&_svg]:size-3.5', open && 'opacity-100')}>
+        <ChevronDown />
+      </button>
+      {open && (
+        <div role="menu" className="absolute start-0 top-full z-20 mt-1 w-44 rounded-lg border bg-card p-1 shadow-lg">
+          {onSort && <button type="button" role="menuitem" className={item} onClick={pick(() => onSort(false))}><ArrowUp />{t('table.sort_asc')}</button>}
+          {onSort && <button type="button" role="menuitem" className={item} onClick={pick(() => onSort(true))}><ArrowDown />{t('table.sort_desc')}</button>}
+          {onHide && <button type="button" role="menuitem" className={item} onClick={pick(onHide)}><EyeOff />{t('table.hide')}</button>}
+        </div>
+      )}
+    </div>
   )
 }
 

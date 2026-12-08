@@ -2127,5 +2127,15 @@
     "started": "Started",
     "empty": "No manual flows for this collection.",
     "confirm": "Run “{{name}}” on this item?"
+  },
+  "table": {
+    "density": "Row density",
+    "comfortable": "Comfortable",
+    "compact": "Compact",
+    "resize": "Width of column {{column}}",
+    "menu": "Column {{column}} options",
+    "sort_asc": "Sort ascending",
+    "sort_desc": "Sort descending",
+    "hide": "Hide column"
   }
 }
