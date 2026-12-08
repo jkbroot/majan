@@ -428,7 +428,11 @@
     "remote_changed": "Someone else changed this item. Reloading discards your unsaved edits.",
     "remote_reload": "Load their version",
     "remote_deleted": "Someone else deleted this item.",
-    "remote_back": "Back to the list"
+    "remote_back": "Back to the list",
+    "save_options": "Save options",
+    "save_and_new": "Save and create new",
+    "created_item": "Item #{{id}} created",
+    "open_created": "Open it"
   },
   "files": {
     "title": "Files",
@@ -2368,5 +2372,23 @@
     "earlier": "Move earlier",
     "later": "Move later",
     "remove": "Remove"
+  },
+  "shortcuts": {
+    "title": "Keyboard shortcuts",
+    "palette": "Search and go",
+    "sidebar": "Show or hide the sidebar",
+    "help": "Show shortcuts",
+    "new_item": "New item",
+    "save": "Save",
+    "save_new": "Save and create new",
+    "undo": "Undo",
+    "redo": "Redo",
+    "scope": {
+      "global": "Everywhere",
+      "list": "Item list",
+      "item": "Item page",
+      "flow": "Flow editor",
+      "dashboard": "Editing a dashboard"
+    }
   }
 }

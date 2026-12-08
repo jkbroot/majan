@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, NavLink, Outlet, useLocation, useMatches } from 'react-router'
 
 import { Button } from '@/components/ui/button'
+import { Kbd } from '@/components/ui/kbd'
 import { AssistantButton } from '@/features/assistant/assistant'
 import { moduleAt, moduleIcon, modulePath } from '@/features/extensions/module-page'
 import { extensionLabel, extensionRef, extensionsOfKind, useExtensions } from '@/features/extensions/use-extensions'
@@ -12,12 +13,14 @@ import { useApplyUiTexts } from '@/features/settings/ui-texts'
 import { cn } from '@/lib/cn'
 import { useRealtime } from '@/lib/realtime'
 import { useServerInfo } from '@/lib/server-info'
+import { ariaKeys } from '@/lib/shortcuts'
 import { useAuth, useIsSuperAdmin } from '@/providers/auth'
 import { type Theme, usePreferences } from '@/providers/preferences'
 
 import { CommandPalette, openPalette } from './command-palette'
 import { moduleLabelKey, ModuleNav } from './module-nav'
 import { mayOpen, type Module, MODULES, moduleOf } from './modules'
+import { ShortcutsHelp } from './shortcuts-help'
 import { useNavOpen } from './use-nav'
 
 /** Route option: the page fills the whole work area (no padding, no width cap). */
@@ -33,6 +36,7 @@ export interface RouteHandle {
 const NAMED: Record<string, string> = { new: 'shell.new', '~sync': 'sync.title', '~adopt': 'adopt.title', '~branches': 'branches.title' }
 
 export function AppShell() {
+  const { t } = useTranslation()
   const { pathname } = useLocation()
   const matches = useMatches()
   const bleed = matches.some((m) => (m.handle as RouteHandle | undefined)?.bleed)
@@ -51,6 +55,7 @@ export function AppShell() {
       <BranchBanner />
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <CommandPalette />
+      <ShortcutsHelp />
         <ModuleRail active={extension ? null : module} />
         {/* Contextual sidebar: in the layout on wide screens, over the page on narrow ones. */}
         {hasNav && <aside
@@ -66,7 +71,7 @@ export function AppShell() {
         </aside>}
         {hasNav && mobileNav && (
           <div className="fixed inset-0 z-40 lg:hidden">
-            <button type="button" aria-label="close" className="absolute inset-0 bg-black/40" onClick={() => setMobileNav(false)} />
+            <button type="button" aria-label={t('common.close')} className="absolute inset-0 bg-black/40" onClick={() => setMobileNav(false)} />
             <aside className="absolute inset-y-0 start-14 w-72 max-w-[80vw] border-e bg-sidebar shadow-xl">
               <ModuleNav module={module} />
             </aside>
@@ -245,8 +250,8 @@ function HeaderBar({ module, navOpen, hasNav, onToggleNav }: { module: Module; n
         <span className={cn('size-2 rounded-full', live === 'live' ? 'bg-success' : live === 'connecting' ? 'animate-pulse bg-warning' : 'bg-muted-foreground/50')} aria-hidden />
         <span className="hidden sm:inline">{t(`realtime.${live}`)}</span>
       </span>
-      <Button variant="ghost" size="sm" onClick={openPalette} aria-label={t('palette.title')} title={t('palette.title')} className="gap-2 text-muted-foreground">
-        <Search /><kbd dir="ltr" className="hidden rounded border px-1 text-[10px] sm:inline">{navigator.platform.startsWith('Mac') ? '⌘K' : 'Ctrl K'}</kbd>
+      <Button variant="ghost" size="sm" onClick={openPalette} aria-label={t('palette.title')} aria-keyshortcuts={ariaKeys('mod+k')} title={t('palette.title')} className="gap-2 text-muted-foreground">
+        <Search /><Kbd combo="mod+k" className="hidden sm:inline-flex" />
       </Button>
       <AssistantButton />
       <NotificationBell />

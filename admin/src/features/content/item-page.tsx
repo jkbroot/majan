@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Archive, ArchiveRestore, Check, Eye, History, Link2, MessageSquare, Trash2, Zap } from 'lucide-react'
+import { Archive, ArchiveRestore, Check, CircleCheck, Eye, History, Link2, MessageSquare, Trash2, Zap } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useParams, useSearchParams } from 'react-router'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -16,6 +16,7 @@ import { useCollection } from '@/lib/schema'
 import { cn } from '@/lib/cn'
 import { useContentLocale, useContentLocales, useServerInfo } from '@/lib/server-info'
 import type { Field, Row } from '@/lib/types'
+import { useShortcut } from '@/lib/shortcuts'
 import { useMedia } from '@/lib/use-media'
 
 import { CommentsSheet, useComments } from './comments'
@@ -25,6 +26,7 @@ import { PresenceAvatars, usePresence } from './presence'
 import { PreviewPane } from './preview'
 import { isArchived } from '@/lib/kinds'
 import { RevisionsSheet } from './revisions'
+import { SaveButton } from './save-button'
 import { ShareSheet } from './share'
 import { type Version, VersionStrip, VersionSwitcher } from './versions'
 import { WorkflowBar } from './workflow-bar'
@@ -68,6 +70,17 @@ export function ItemPage() {
   }, { replace: true })
   const [values, setValues] = useState<Values>({})
   const [savedAt, setSavedAt] = useState<number | null>(null)
+  // "Save and create new": where to go after the save, the form reset it needs, and the item it made.
+  const next = useRef<'new' | null>(null)
+  const [fresh, setFresh] = useState(0)
+  const [created, setCreated] = useState<string | number | null>(null)
+  useEffect(() => {
+    if (!isNew) setCreated(null)
+  }, [isNew])
+  const submitRef = useRef<(then?: 'new') => void>(() => {})
+  // Always claimed, so the browser's own save dialog never opens over the form.
+  useShortcut('mod+s', () => submitRef.current(), { inFields: true, claim: true })
+  useShortcut('mod+shift+s', () => submitRef.current('new'), { inFields: true, claim: true })
   // The side panel open next to the form (`?panel=`); `comments=1` is the old link.
   const panel: Panel | null = isNew ? null
     : (PANELS as readonly string[]).includes(params.get('panel') ?? '') ? params.get('panel') as Panel
@@ -164,7 +177,7 @@ export function ItemPage() {
       if (prefill) defaults[prefill.field] = { id: prefill.id }
       setValues(defaults)
     } else if (shown) setValues(shown)
-  }, [isNew, shown, fields, prefill])
+  }, [isNew, shown, fields, prefill, fresh])
   // The prefilled row arrives later: name it without touching what was typed meanwhile.
   useEffect(() => {
     const row = prefilled.data
@@ -191,8 +204,25 @@ export function ItemPage() {
     onSettled: () => {
       ownWriteUntil.current = Date.now() + 2000
     },
+    onError: () => {
+      next.current = null
+    },
     onSuccess: async (res) => {
       await qc.invalidateQueries({ queryKey: ['items', name] })
+      if (next.current === 'new') {
+        next.current = null
+        setMissing(null)
+        setSavedAt(null)
+        if (isNew) {
+          setCreated(res.data.id as string | number)
+          setFresh((n) => n + 1)
+          window.scrollTo({ top: 0 })
+        } else {
+          await qc.invalidateQueries({ queryKey: ['item', name, id] })
+          navigate(`/content/${name}/new`)
+        }
+        return
+      }
       if (isNew) navigate(`/content/${name}/${res.data.id}`, { replace: true })
       else if (versionKey) {
         await qc.invalidateQueries({ queryKey: ['version', name, id, versionKey] })
@@ -223,6 +253,21 @@ export function ItemPage() {
   const dirty = isNew || Object.keys(payload).length > 0
   dirtyRef.current = dirty && !isNew
   const error = save.error ?? remove.error ?? item.error ?? version.error
+  const canSaveNew = !versionKey && !collection.meta?.singleton
+  const submit = (then?: 'new') => {
+    if (save.isPending || (then === 'new' && !canSaveNew)) return
+    if (!dirty) {
+      if (then === 'new') navigate(`/content/${name}/new`)
+      return
+    }
+    // Drafts may stay incomplete; publishing checks them on the server.
+    const m = versionKey ? undefined : missingRequired(fields, values)
+    setMissing(m?.name ?? null)
+    if (m) return
+    next.current = then ?? null
+    save.mutate(payload)
+  }
+  submitRef.current = submit
   const errorField = error instanceof ApiError ? /field `([a-z0-9_]+)`/.exec(error.message)?.[1] : undefined
 
   const rail: { id: Panel; icon: typeof History; label: string; count?: number }[] = [
@@ -274,15 +319,11 @@ export function ItemPage() {
                 <Trash2 />{t('content.delete')}
               </Button>
             )}
-            <Button disabled={!dirty || save.isPending} onClick={() => {
-              // Drafts may stay incomplete; publishing checks them on the server.
-              const m = versionKey ? undefined : missingRequired(fields, values)
-              setMissing(m?.name ?? null)
-              if (!m) save.mutate(payload)
-            }}>
+            <SaveButton disabled={!dirty || save.isPending} onSave={() => submit()}
+              onSaveNew={canSaveNew ? () => submit('new') : undefined} newDisabled={save.isPending}>
               {savedAt && !dirty ? <Check /> : null}
               {save.isPending ? t('content.saving') : savedAt && !dirty ? t('content.saved') : versionKey ? t('versions.save') : t('content.save')}
-            </Button>
+            </SaveButton>
           </>
         }
       />
@@ -303,6 +344,13 @@ export function ItemPage() {
       {!isNew && !versionKey && workflow && (
         <WorkflowBar collection={name} id={id} workflow={workflow} dirty={dirty}
           onMoved={() => void qc.invalidateQueries({ queryKey: ['item', name, id] })} />
+      )}
+      {created !== null && isNew && (
+        <div role="status" className="mb-4 flex items-center gap-2 rounded-lg border border-success/40 bg-success/10 px-4 py-2.5 text-sm">
+          <CircleCheck className="size-4 shrink-0 text-success" />
+          <span className="flex-1">{t('content.created_item', { id: created })}</span>
+          <Link to={`/content/${name}/${created}`} className="font-medium text-primary hover:underline">{t('content.open_created')}</Link>
+        </div>
       )}
       {error && <div className="mb-4"><ErrorNote>{error instanceof ApiError ? error.message : String(error)}</ErrorNote></div>}
       <div className="flex items-start gap-4">

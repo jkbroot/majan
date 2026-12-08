@@ -7,9 +7,11 @@ import { Link, useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { FormRow, Input, Select } from '@/components/ui/input'
+import { Kbd } from '@/components/ui/kbd'
 import { EmptyState, ErrorNote, PageHeader, Skeleton } from '@/components/ui/misc'
 import { api, ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { ariaKeys, useShortcut } from '@/lib/shortcuts'
 import type { Collection } from '@/lib/types'
 import { useIsSuperAdmin } from '@/providers/auth'
 
@@ -85,6 +87,10 @@ export function DashboardPage() {
       await qc.invalidateQueries({ queryKey: ['dashboards'] })
     },
   })
+
+  useShortcut('mod+s', () => {
+    if (draft && !save.isPending) save.mutate(draft)
+  }, { enabled: !!draft, inFields: true, claim: true })
 
   const all = useMemo(() => collections.data ?? [], [collections.data])
   const stored = dashboard.data
@@ -163,7 +169,7 @@ export function DashboardPage() {
                 {key !== MAIN && <Button variant="ghost" className="text-danger" onClick={() => setDeleting(true)}><Trash2 />{t('dashboard.delete')}</Button>}
                 <span className="mx-1 h-6 w-px bg-border" aria-hidden />
                 <Button variant="outline" onClick={() => setDraft(null)}>{t('model.cancel')}</Button>
-                <Button disabled={save.isPending} onClick={() => save.mutate(draft)}>{t('model.save')}</Button>
+                <Button disabled={save.isPending} onClick={() => save.mutate(draft)} aria-keyshortcuts={ariaKeys('mod+s')}>{t('model.save')}<Kbd combo="mod+s" inset /></Button>
               </>
             )}
           </div>

@@ -7,11 +7,13 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { Kbd } from '@/components/ui/kbd'
 import { Badge, EmptyState, ErrorNote, PageHeader, Skeleton } from '@/components/ui/misc'
 import { api, ApiError } from '@/lib/api'
 import { collectionLabel, useCollection, useCollections } from '@/lib/schema'
 import { useContentLocale } from '@/lib/server-info'
 import { notArchived } from '@/lib/kinds'
+import { ariaKeys, useShortcut } from '@/lib/shortcuts'
 import type { Collection, ListResponse, Row } from '@/lib/types'
 
 import { type Bookmark, type BookmarkView, filterParam, type FilterJson, fromFilter, normalized, sameView, useBookmarkMutations, useBookmarks } from './bookmarks/bookmarks'
@@ -90,6 +92,7 @@ function CollectionPage({ collection: c, bookmark, missing, onDiscard, locale }:
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  useShortcut('n', () => navigate(`/content/${c.name}/new`))
   const { data: all = [] } = useCollections()
   const contentLocale = useContentLocale()
   const saved = bookmark ? savedView(c, bookmark) : undefined
@@ -157,7 +160,9 @@ function CollectionPage({ collection: c, bookmark, missing, onDiscard, locale }:
               <Button variant="outline" onClick={() => setTranslating(true)}><Languages />{t('translations.open')}</Button>
             )}
             <Button variant="outline" size="icon" aria-label={t('deleted.title')} title={t('deleted.title')} onClick={() => setShowDeleted(true)}><ArchiveRestore /></Button>
-            <Link to={`/content/${c.name}/new`}><Button><Plus />{t('content.new_item')}</Button></Link>
+            <Button onClick={() => navigate(`/content/${c.name}/new`)} aria-keyshortcuts={ariaKeys('n')}>
+              <Plus />{t('content.new_item')}<Kbd combo="n" inset />
+            </Button>
           </>
         }
       />

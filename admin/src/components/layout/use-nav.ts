@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
+
+import { useShortcut } from '@/lib/shortcuts'
 
 const KEY = 'majan.nav.open'
 
@@ -11,15 +13,6 @@ export function useNavOpen() {
       return !o
     })
   }, [])
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'b') {
-        e.preventDefault()
-        toggle()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [toggle])
+  useShortcut('mod+b', toggle)
   return { open, toggle, setOpen }
 }

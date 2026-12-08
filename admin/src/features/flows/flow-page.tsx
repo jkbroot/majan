@@ -7,9 +7,11 @@ import { useParams } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Dialog } from '@/components/ui/dialog'
 import { FormRow } from '@/components/ui/input'
+import { Kbd } from '@/components/ui/kbd'
 import { ErrorNote, Skeleton } from '@/components/ui/misc'
 import { Switch } from '@/components/ui/switch'
 import { api, ApiError } from '@/lib/api'
+import { ariaKeys, useShortcut } from '@/lib/shortcuts'
 import { useMedia } from '@/lib/use-media'
 
 import { useAccess } from '../access/use-access'
@@ -116,27 +118,13 @@ export function FlowPage() {
 
   const dirty = !!draft && !!loaded.data && stable(draft) !== stable(loaded.data.flow)
 
-  // Keyboard: undo / redo / save (ignored while typing in a field).
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const el = e.target instanceof Element ? e.target : null
-      if (el?.closest('input, textarea, select, [contenteditable]')) return
-      const mod = e.metaKey || e.ctrlKey
-      if (mod && e.key.toLowerCase() === 'z') {
-        e.preventDefault()
-        if (e.shiftKey) history.redo()
-        else history.undo()
-      } else if (mod && e.key.toLowerCase() === 'y') {
-        e.preventDefault()
-        history.redo()
-      } else if (mod && e.key.toLowerCase() === 's') {
-        e.preventDefault()
-        if (draft && dirty) save.mutate(draft)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [history, draft, dirty, save])
+  // Keyboard: undo and redo outside fields; save anywhere.
+  useShortcut('mod+z', () => history.undo())
+  useShortcut('mod+shift+z', () => history.redo())
+  useShortcut('mod+y', () => history.redo())
+  useShortcut('mod+s', () => {
+    if (draft && dirty && !save.isPending) save.mutate(draft)
+  }, { inFields: true, claim: true })
 
   if (loaded.isLoading || !draft) return <div className="p-6"><Skeleton className="h-96" /></div>
 
@@ -214,7 +202,7 @@ export function FlowPage() {
           {draft.trigger.type === 'manual' && (
             <Button variant="outline" size="sm" disabled={dirty || trigger.isPending} onClick={() => trigger.mutate({})}><Play />{t('flows.run_now')}</Button>
           )}
-          <Button size="sm" disabled={!dirty || save.isPending} onClick={() => save.mutate(draft)} title="Ctrl+S"><Save />{t('model.save')}</Button>
+          <Button size="sm" disabled={!dirty || save.isPending} onClick={() => save.mutate(draft)} aria-keyshortcuts={ariaKeys('mod+s')}><Save />{t('model.save')}<Kbd combo="mod+s" inset /></Button>
         </div>
       </div>
       {error && <div className="border-b px-4 py-2"><ErrorNote>{error instanceof ApiError ? error.message : String(error)}</ErrorNote></div>}

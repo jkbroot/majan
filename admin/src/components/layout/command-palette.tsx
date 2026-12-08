@@ -13,6 +13,7 @@ import { extensionLabel, extensionRef, extensionsOfKind, useExtensions } from '@
 import { api } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { collectionLabel, displayRow, useCollections } from '@/lib/schema'
+import { useShortcut } from '@/lib/shortcuts'
 import type { Collection, ListResponse, Row } from '@/lib/types'
 import { useIsSuperAdmin } from '@/providers/auth'
 
@@ -52,16 +53,7 @@ export function CommandPalette() {
     window.addEventListener('majan:palette', show)
     return () => window.removeEventListener('majan:palette', show)
   }, [])
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        setOpen((o) => !o)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  useShortcut('mod+k', () => setOpen((o) => !o), { inFields: true, inModal: true })
   return open ? <Palette onClose={() => setOpen(false)} /> : null
 }
 

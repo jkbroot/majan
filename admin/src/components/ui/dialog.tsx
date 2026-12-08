@@ -1,7 +1,9 @@
 import { X } from 'lucide-react'
 import { type ReactNode, useEffect, useRef } from 'react'
+import { useTranslation } from 'react-i18next'
 
 import { Button } from './button'
+import { RowScope } from './input'
 
 /** Accessible modal built on the native <dialog> element (focus trap and Esc for free). */
 export function Dialog({ open, onClose, title, children, footer, wide, small }: {
@@ -14,6 +16,7 @@ export function Dialog({ open, onClose, title, children, footer, wide, small }: 
   /** A short prompt with one or two fields. */
   small?: boolean
 }) {
+  const { t } = useTranslation()
   const ref = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -36,10 +39,12 @@ export function Dialog({ open, onClose, title, children, footer, wide, small }: 
     >
       <div className="flex items-center justify-between border-b px-5 py-3.5">
         <h2 className="text-sm font-semibold">{title}</h2>
-        <Button variant="ghost" size="icon" onClick={onClose} aria-label="close"><X /></Button>
+        <Button variant="ghost" size="icon" onClick={onClose} aria-label={t('common.close')}><X /></Button>
       </div>
-      <div ref={body} className="max-h-[70vh] overflow-y-auto p-5">{children}</div>
-      {footer && <div className="flex justify-end gap-2 border-t bg-muted/40 px-5 py-3">{footer}</div>}
+      <RowScope>
+        <div ref={body} className="max-h-[70vh] overflow-y-auto p-5">{children}</div>
+        {footer && <div className="flex justify-end gap-2 border-t bg-muted/40 px-5 py-3">{footer}</div>}
+      </RowScope>
     </dialog>
   )
 }
