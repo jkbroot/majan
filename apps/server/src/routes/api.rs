@@ -63,6 +63,8 @@ pub fn routes(route: &mut Router) {
             .middleware(Throttle::per_minute(10).bucket("admin-2fa-manage"));
         route.get("/admin/openapi.json", collections::openapi);
         route.get("/admin/collections", collections::index);
+        route.get("/admin/content/folders", collections::folders);
+        route.put("/admin/content/folders", collections::save_folders);
         route.get("/admin/interfaces", collections::interfaces);
         route.post("/admin/collections", collections::store);
         route.get("/admin/collections/{name}", collections::show);

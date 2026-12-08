@@ -116,6 +116,9 @@ pub struct Settings {
     /// Where links in sign-in emails may point (exact URLs, like OAuth redirect URIs).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_redirect_urls: Option<Vec<String>>,
+    /// Folders of the content sidebar (`majan_core::nav`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_folders: Option<Vec<crate::nav::Folder>>,
 }
 
 /// What `/assets/{id}` may produce. The panel's own thumbnail sizes are
@@ -504,6 +507,9 @@ pub fn is_rtl(code: &str) -> bool {
 
 /// Checks the panel's changes against the profile and the data model.
 pub fn check(p: &InstallProfile, s: &Settings, catalog: &Catalog) -> CoreResult<()> {
+    if let Some(f) = &s.content_folders {
+        crate::nav::check(f)?;
+    }
     if let Some(name) = &s.project_name {
         let n = name.trim().chars().count();
         if n == 0 || n > MAX_PROJECT_NAME || name.trim() != name {

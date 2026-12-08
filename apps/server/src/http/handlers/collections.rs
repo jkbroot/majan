@@ -124,6 +124,52 @@ pub async fn index(
     Ok(Json(json!({ "data": list })))
 }
 
+/// `GET /admin/content/folders`: the content sidebar's folders, cut to the
+/// collections the caller may see. Super admins also get empty folders.
+pub async fn folders(
+    Authenticated(admin): Authenticated<Admin>,
+    engine: Inject<Engine>,
+    request: Request,
+) -> laravel::Result<Json<Value>> {
+    let stored = crate::services::settings::stored(&engine).await?;
+    let all = stored.content_folders.clone().unwrap_or_default();
+    let names: Vec<String> = match visible_to(&engine, &admin, &request).await? {
+        Some(names) => names,
+        None => engine.list().await.map_err(error::port)?.into_iter().map(|c| c.name.to_string()).collect(),
+    };
+    let platform = require_platform(&admin).is_ok();
+    let list = majan_core::nav::for_viewer(&all, |c| names.iter().any(|n| n == c), platform);
+    Ok(Json(json!({ "data": list })))
+}
+
+/// `PUT /admin/content/folders` `{data: [...]}`: replaces the folders. Super admins only.
+pub async fn save_folders(
+    Authenticated(admin): Authenticated<Admin>,
+    engine: Inject<Engine>,
+    request: Request,
+) -> laravel::Result<Json<Value>> {
+    require_platform(&admin)?;
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Body {
+        data: Vec<majan_core::nav::Folder>,
+    }
+    let body: Body = serde_json::from_value(request.json()?).map_err(|e| laravel::abort_with(422, e.to_string()))?;
+    let s = crate::services::settings::set_folders(&engine, body.data, admin.id).await?;
+    let entry = majan_core::ports::AuditEntry {
+        actor: format!("admin:{}", admin.id),
+        action: "update".into(),
+        collection: "majan_settings".into(),
+        item: None,
+        ip: Some(request.ip().to_string()),
+        payload: Some(json!({ "content_folders": s.content_folders })),
+    };
+    if let Err(e) = majan_core::ports::AuditLog::record(&*engine, entry).await {
+        tracing::error!(error = %e, "audit log write failed");
+    }
+    Ok(Json(json!({ "data": s.content_folders.unwrap_or_default() })))
+}
+
 pub async fn show(
     Authenticated(admin): Authenticated<Admin>,
     engine: Inject<Engine>,

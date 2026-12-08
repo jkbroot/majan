@@ -66,6 +66,7 @@ pub mod mcp;
 pub mod mcp_oauth;
 pub mod metrics;
 pub mod naming;
+pub mod nav;
 pub mod oidc;
 pub mod oauth;
 pub mod panel;

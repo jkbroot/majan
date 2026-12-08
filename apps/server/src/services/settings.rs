@@ -64,6 +64,37 @@ pub async fn save(engine: &Engine, s: &Settings, by: i64) -> laravel::Result<()>
     Ok(())
 }
 
+/// Replaces the content folders only, reading the stored settings under a
+/// row lock so a concurrent save of other settings is never undone.
+pub async fn set_folders(engine: &Engine, folders: Vec<majan_core::nav::Folder>, by: i64) -> laravel::Result<Settings> {
+    majan_core::nav::check(&folders).map_err(error::core)?;
+    let mut tx = engine.pool().begin().await.map_err(error::database)?;
+    sqlx::query("INSERT INTO majan_settings (key, value, updated_by, updated_at) VALUES ($1, '{}', $2, now()) ON CONFLICT (key) DO NOTHING")
+        .bind(KEY)
+        .bind(by)
+        .execute(&mut *tx)
+        .await
+        .map_err(error::database)?;
+    let raw: sqlx::types::Json<serde_json::Value> =
+        sqlx::query_scalar("SELECT value FROM majan_settings WHERE key = $1 FOR UPDATE")
+            .bind(KEY)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(error::database)?;
+    let mut s: Settings = serde_json::from_value(raw.0).unwrap_or_default();
+    s.content_folders = if folders.is_empty() { None } else { Some(folders) };
+    sqlx::query("UPDATE majan_settings SET value = $2, updated_by = $3, updated_at = now() WHERE key = $1")
+        .bind(KEY)
+        .bind(sqlx::types::Json(&s))
+        .bind(by)
+        .execute(&mut *tx)
+        .await
+        .map_err(error::database)?;
+    tx.commit().await.map_err(error::database)?;
+    remember(Arc::new(s.clone()));
+    Ok(s)
+}
+
 fn env_num<T: std::str::FromStr>(key: &str) -> Option<T> {
     std::env::var(key).ok().and_then(|v| v.trim().parse().ok())
 }

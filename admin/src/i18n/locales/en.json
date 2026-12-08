@@ -2149,5 +2149,20 @@
     "confirm": "Recover this item?",
     "forbidden": "You may not view deleted items.",
     "skipped": "Recovered without: {{fields}}."
+  },
+  "folders": {
+    "title": "Organize collections",
+    "name_ar": "Arabic name",
+    "name_en": "English name",
+    "up": "Move up",
+    "down": "Move down",
+    "delete": "Delete folder",
+    "remove": "Take out of folder",
+    "add": "Add a collection…",
+    "new": "New folder",
+    "loose": "Not in a folder",
+    "move_to": "Move to…",
+    "hide": "Hide from the list",
+    "show": "Show in the list"
   }
 }
