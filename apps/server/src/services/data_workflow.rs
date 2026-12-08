@@ -93,15 +93,25 @@ impl DataService<'_> {
         Ok((scope, true))
     }
 
-    /// Whether item `id` is inside `scope`.
+    /// Whether item `id` is inside `scope`. Only the row filter matters: an
+    /// update scope's field list rarely names `id`, and a read through it
+    /// would refuse the `id` filter itself.
     async fn in_scope(&self, ctx: &Context, name: &str, id: i64, scope: &AccessScope) -> laravel::Result<bool> {
         let collection = ctx
             .catalog
             .get(name)
             .ok_or_else(|| error::core(majan_core::CoreError::UnknownCollection(name.to_owned())))?;
+        let rows_only = AccessScope {
+            readable_fields: None,
+            ..scope.clone()
+        };
+        let probe = ReadQuery {
+            fields: Some(vec!["id".into()]),
+            ..Default::default()
+        };
         let q = Compiler::new(&self.engine.dialect, collection)
             .with_locales(ctx.locales.clone())
-            .select_by_id(id, &ReadQuery::default(), scope)
+            .select_by_id(id, &probe, &rows_only)
             .map_err(error::core)?;
         let rows = self.engine.fetch_json(&q).await.map_err(error::port)?;
         Ok(rows.get(0).is_some())
