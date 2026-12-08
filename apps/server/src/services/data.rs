@@ -552,7 +552,24 @@ impl DataService<'_> {
             .select_by_id(id, &ReadQuery::default(), &scope)
             .ok()?;
         let rows = self.engine.fetch_json(&q).await.ok()?;
-        rows.get(0)?.as_object().cloned()
+        let mut row = rows.get(0)?.as_object().cloned()?;
+        // Many-to-many links, as the sorted related ids in the junction table.
+        for (field, junction, here, there) in majan_core::revision::link_fields(collection) {
+            let q = |s: &str| majan_core::dialect::Dialect::quote(&self.engine.dialect, s);
+            let sql = format!(
+                "SELECT COALESCE(json_agg(t ORDER BY t), '[]'::json) FROM (SELECT DISTINCT {} AS t FROM {} WHERE {} = $1) x",
+                q(there),
+                q(junction),
+                q(here)
+            );
+            let ids: sqlx::types::Json<Value> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+                .bind(id)
+                .fetch_one(self.engine.pool())
+                .await
+                .ok()?;
+            row.insert(field.to_owned(), ids.0);
+        }
+        Some(row)
     }
 
     /// Stores a revision when something changed. Like the activity log, a
@@ -574,7 +591,7 @@ impl DataService<'_> {
         if let Some(c) = ctx.catalog.get(name) {
             majan_core::sealed::drop_unchanged(c, &mut delta, &open_sealed);
         }
-        if delta.is_empty() && action != "delete" {
+        if delta.is_empty() && action != "delete" && action != "restore" {
             return;
         }
         let Some(data) = after.or(before) else { return };
@@ -651,6 +668,113 @@ impl DataService<'_> {
         Self::shown(&mut row, &scope);
         self.reveal_revision(&ctx, name, &mut row);
         Ok(json!({ "data": row }))
+    }
+
+    /// Read access to every row of a collection: deleted items are only
+    /// in revisions (or hidden rows), so a row filter cannot be checked.
+    fn unfiltered_read(&self, ctx: &Context, name: &str) -> laravel::Result<AccessScope> {
+        if majan_core::schema::is_system_collection(name) || !ctx.catalog.contains_key(name) {
+            return Err(laravel::abort_with(404, "not found"));
+        }
+        let read = self.scope(ctx, name, Action::Read).map_err(error::core)?;
+        if read.row_filter.is_some() {
+            return Err(laravel::abort_with(403, "deleted items need read access to every item"));
+        }
+        Ok(read)
+    }
+
+    /// Deleted items of a collection (their latest revision is a delete),
+    /// newest first, with the fields the caller may read.
+    pub async fn deleted_items(&self, name: &str, limit: Option<u32>, offset: Option<u32>) -> laravel::Result<Value> {
+        let ctx = self.context().await?;
+        let read = self.unfiltered_read(&ctx, name)?;
+        let limit = limit.unwrap_or(25).clamp(1, majan_core::revision::MAX_PAGE);
+        let (mut rows, total) = super::revisions::deleted(self.engine, name, limit, offset.unwrap_or(0))
+            .await
+            .map_err(|e| error::port(Box::new(e)))?;
+        rows.iter_mut().for_each(|r| {
+            Self::shown(r, &read);
+            self.reveal_revision(&ctx, name, r);
+        });
+        Ok(json!({ "data": rows, "meta": { "total": total } }))
+    }
+
+    /// Brings a deleted item back. A collection that keeps deleted rows
+    /// clears `deleted_at` (same id, update access needed); otherwise the
+    /// stored values are created again as a new item through `create`
+    /// (policies, validation and flows apply). Fields that cannot be written
+    /// are listed in `meta.skipped`.
+    pub async fn restore_deleted(&self, name: &str, rev: i64) -> laravel::Result<Value> {
+        Self::writable(name)?;
+        if self.for_extension() {
+            return Err(laravel::abort_with(403, "panel extensions cannot restore items"));
+        }
+        let ctx = self.context().await?;
+        let read = self.unfiltered_read(&ctx, name)?;
+        let row = super::revisions::latest_delete(self.engine, name, rev)
+            .await
+            .map_err(|e| error::port(Box::new(e)))?
+            .ok_or_else(|| laravel::abort_with(404, "no deleted item with this revision"))?;
+        let old = row.get("item").and_then(Value::as_i64).ok_or_else(|| laravel::abort_with(404, "not found"))?;
+        let collection = ctx.catalog.get(name).ok_or_else(|| laravel::abort_with(404, "unknown collection"))?.clone();
+        let mut data = row.get("data").and_then(Value::as_object).cloned().unwrap_or_default();
+
+        if collection.soft_delete {
+            let write = self.scope(&ctx, name, Action::Update).map_err(error::core)?;
+            let q = self.compile(&ctx, name, |c| c.undelete(old, &write))?;
+            if self.engine.execute(&q).await.map_err(error::port)? == 0 {
+                return Err(laravel::abort_with(404, "not found"));
+            }
+            self.audit("restore", name, Some(old), None).await;
+            let after = self.snapshot(&ctx, name, old).await;
+            self.revise(&ctx, name, old, "restore", Some(data), after, Some(rev)).await;
+            super::realtime::items_changed(name, Action::Create, vec![old]).await;
+            return Ok(json!({ "data": { "id": old }, "meta": { "skipped": [] } }));
+        }
+
+        // Stored ciphertext is written back as plain text and sealed again;
+        // a value no key opens is left out.
+        for f in majan_core::sealed::fields(&collection) {
+            match data.get(f).and_then(Value::as_str).map(open_sealed) {
+                Some(Some(plain)) => {
+                    data.insert(f.to_owned(), Value::String(plain));
+                }
+                Some(None) => {
+                    data.remove(f);
+                }
+                None => {}
+            }
+        }
+        data.remove("deleted_at");
+        let create = self.scope(&ctx, name, Action::Create).map_err(error::core)?;
+        let allowed = |f: &str| read.can_read_field(f) && create.can_read_field(f);
+        let (payload, skipped) = majan_core::revision::revert_payload(&collection, &data, &Map::new(), allowed);
+        let skipped: Vec<Value> = skipped
+            .into_iter()
+            .filter(|(f, _)| read.can_read_field(f))
+            .map(|(f, why)| json!({ "field": f, "reason": format!("{why:?}").to_lowercase() }))
+            .collect();
+        let made = self.create(name, &payload).await?;
+        let id = made.pointer("/data/id").and_then(Value::as_i64);
+        // The old item's trail ends with the restore, so it leaves the list.
+        let mut trail = Map::new();
+        if let Some(id) = id {
+            trail.insert("restored_as".into(), json!({ "from": null, "to": id }));
+        }
+        let record = super::revisions::NewRevision {
+            collection: name,
+            item: old,
+            action: "restore",
+            actor: self.actor(),
+            reverted_from: Some(rev),
+            data,
+            delta: trail,
+        };
+        if let Err(e) = super::revisions::record(self.engine, record).await {
+            tracing::error!(error = %e, "revision write failed");
+        }
+        self.audit("restore", name, id, Some(json!({ "from": old }))).await;
+        Ok(json!({ "data": { "id": id }, "meta": { "skipped": skipped } }))
     }
 
     /// Writes a revision's values back as an ordinary update (policies,

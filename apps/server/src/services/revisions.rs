@@ -80,3 +80,41 @@ pub async fn find(engine: &Engine, collection: &str, item: i64, id: i64) -> Resu
         .await?;
     Ok(row.map(|j| j.0))
 }
+
+/// Items of a collection whose latest revision is a delete, newest first,
+/// and how many there are.
+pub async fn deleted(engine: &Engine, collection: &str, limit: u32, offset: u32) -> Result<(Vec<Value>, i64), sqlx::Error> {
+    const LATEST_DELETE: &str = "r.collection = $1 AND r.action = 'delete'
+         AND NOT EXISTS (SELECT 1 FROM majan_revisions n WHERE n.collection = r.collection AND n.item = r.item AND n.id > r.id)";
+    let sql = format!(
+        "SELECT COALESCE(json_agg(x), '[]'::json) FROM (SELECT r.item, {COLUMNS} FROM {FROM} WHERE {LATEST_DELETE}
+         ORDER BY r.id DESC LIMIT $2 OFFSET $3) x"
+    );
+    let rows: sqlx::types::Json<Vec<Value>> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(collection)
+        .bind(i64::from(limit))
+        .bind(i64::from(offset))
+        .fetch_one(engine.pool())
+        .await?;
+    let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM majan_revisions r WHERE {LATEST_DELETE}")))
+        .bind(collection)
+        .fetch_one(engine.pool())
+        .await?;
+    Ok((rows.0, total))
+}
+
+/// The delete revision `id` of a collection, while it is still the item's
+/// latest revision.
+pub async fn latest_delete(engine: &Engine, collection: &str, id: i64) -> Result<Option<Value>, sqlx::Error> {
+    let sql = format!(
+        "SELECT row_to_json(x) FROM (SELECT r.item, {COLUMNS} FROM {FROM}
+         WHERE r.collection = $1 AND r.id = $2 AND r.action = 'delete'
+           AND NOT EXISTS (SELECT 1 FROM majan_revisions n WHERE n.collection = r.collection AND n.item = r.item AND n.id > r.id)) x"
+    );
+    let row: Option<sqlx::types::Json<Value>> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(collection)
+        .bind(id)
+        .fetch_optional(engine.pool())
+        .await?;
+    Ok(row.map(|j| j.0))
+}

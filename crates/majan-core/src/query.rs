@@ -1021,6 +1021,26 @@ impl<'a> Compiler<'a> {
         })
     }
 
+    /// Clears `deleted_at` of a soft-deleted row the scope may update.
+    pub fn undelete(mut self, id: i64, scope: &AccessScope) -> CoreResult<Compiled> {
+        if !self.collection.soft_delete {
+            return Err(CoreError::InvalidConfig("the collection does not keep deleted items".into()));
+        }
+        let p = self.bind(Value::from(id), FieldType::BigInteger);
+        let mut parts = vec![format!("{} = {p}", self.col("id")), format!("{} IS NOT NULL", self.col("deleted_at"))];
+        if let Some(rows) = scope.row_filter.clone() {
+            parts.push(self.filter(&rows)?);
+        }
+        let sql = format!(
+            "UPDATE {} AS {} SET {} = NULL WHERE {}",
+            self.table(),
+            self.alias(),
+            self.dialect.quote("deleted_at"),
+            parts.join(" AND ")
+        );
+        Ok(Compiled { sql, binds: self.binds })
+    }
+
     fn id_and_scope(&mut self, id: i64, scope: &AccessScope) -> CoreResult<String> {
         let p = self.bind(Value::from(id), FieldType::BigInteger);
         let mut parts = vec![format!("{} = {p}", self.col("id"))];

@@ -227,6 +227,8 @@ pub fn routes(route: &mut Router) {
         route.post("/admin/bookmarks", bookmarks::store);
         route.patch("/admin/bookmarks/{id}", bookmarks::update);
         route.delete("/admin/bookmarks/{id}", bookmarks::destroy);
+        route.get("/admin/items/{collection}/deleted", items::admin_deleted);
+        route.post("/admin/items/{collection}/deleted/{rev}/restore", items::admin_restore);
         route.get("/admin/items/{collection}/{id}/revisions", items::admin_revisions);
         route.get("/admin/items/{collection}/{id}/workflow", items::admin_workflow);
         route.get("/admin/items/{collection}/{id}/revisions/{rev}", items::admin_revision);

@@ -172,6 +172,32 @@ pub async fn admin_revert(
             .await?,
     ))
 }
+/// Deleted items of a collection, newest first (panel only).
+pub async fn admin_deleted(
+    Authenticated(who): Authenticated<Admin>,
+    engine: Inject<Engine>,
+    Params(collection): Params<String>,
+    Query(params): Query<RevisionParams>,
+    request: Request,
+) -> laravel::Result<Json<Value>> {
+    let svc = service(&engine, admin_principal(&who), &request, None);
+    Ok(Json(svc.deleted_items(&collection, params.limit, params.offset).await?))
+}
+
+/// Brings back the item a delete revision removed.
+pub async fn admin_restore(
+    Authenticated(who): Authenticated<Admin>,
+    engine: Inject<Engine>,
+    Params((collection, rev)): Params<(String, i64)>,
+    request: Request,
+) -> laravel::Result<Json<Value>> {
+    Ok(Json(
+        service(&engine, admin_principal(&who), &request, None)
+            .restore_deleted(&collection, rev)
+            .await?,
+    ))
+}
+
 /// The signed-in app user, or the anonymous `public` role. Deny-by-default
 /// means anonymous callers see nothing until a policy on `public` allows it.
 pub async fn app_principal(request: &Request) -> laravel::Result<Principal> {

@@ -16,7 +16,7 @@ import type { Collection } from '@/lib/types'
 
 import { DisplayValue } from './interfaces/displays'
 
-type Action = 'create' | 'update' | 'delete' | 'revert'
+type Action = 'create' | 'update' | 'delete' | 'revert' | 'restore'
 
 interface Revision {
   id: number
@@ -33,7 +33,7 @@ interface Page { data: Revision[]; meta: { total: number } }
 
 const PAGE = 20
 const TONE: Record<Action, 'neutral' | 'primary' | 'success' | 'warning'> = {
-  create: 'success', update: 'neutral', delete: 'warning', revert: 'primary',
+  create: 'success', update: 'neutral', delete: 'warning', revert: 'primary', restore: 'success',
 }
 
 function Value({ collection, name, value, locale }: { collection: Collection; name: string; value: unknown; locale: string }) {
@@ -167,7 +167,8 @@ export function RevisionsSheet({ collection, id, open, onClose, dirty, docked }:
       {list.data && revisions.length === 0 && <p className="text-sm text-muted-foreground">{t('history.empty')}</p>}
       <ol className="relative space-y-5 border-s ps-5">
         {revisions.map((rev, i) => {
-          const changed = Object.entries(rev.delta)
+          const recovered = rev.delta.restored_as?.to
+          const changed = Object.entries(rev.delta).filter(([k]) => k !== 'restored_as')
           const latest = i === 0
           return (
             <li key={rev.id} className="relative">
@@ -183,6 +184,9 @@ export function RevisionsSheet({ collection, id, open, onClose, dirty, docked }:
               </div>
               {rev.reverted_from && (
                 <p className="mt-1 text-xs text-muted-foreground">{t('history.restored_from', { id: rev.reverted_from })}</p>
+              )}
+              {recovered != null && (
+                <p className="mt-1 text-xs text-muted-foreground">{t('history.restored_as', { id: String(recovered) })}</p>
               )}
               {changed.length > 0 && (
                 <dl className="mt-2 space-y-1.5 rounded-md border bg-muted/30 p-3 text-sm">

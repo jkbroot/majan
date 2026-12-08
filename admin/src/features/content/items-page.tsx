@@ -1,4 +1,4 @@
-import { Archive, BookmarkPlus, Download, Filter, Inbox, Languages, Pencil, Plus, Search, Settings2, SlidersHorizontal, Trash2, Undo2, Upload } from 'lucide-react'
+import { Archive, ArchiveRestore, BookmarkPlus, Download, Filter, Inbox, Languages, Pencil, Plus, Search, Settings2, SlidersHorizontal, Trash2, Undo2, Upload } from 'lucide-react'
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -19,6 +19,7 @@ import { FilterSheet } from './bookmarks/filter-sheet'
 import { SaveViewDialog } from './bookmarks/save-dialog'
 import { ImportDialog } from './csv-dialog'
 import { TranslationsDialog, translatableText } from './translations-dialog'
+import { DeletedSheet } from './deleted-items'
 import { CalendarView } from './layouts/calendar-view'
 import { ExtensionView } from './layouts/extension-view'
 import { KanbanView } from './layouts/kanban-view'
@@ -103,6 +104,7 @@ function CollectionPage({ collection: c, bookmark, missing, onDiscard, locale }:
 
   const [importing, setImporting] = useState(false)
   const [translating, setTranslating] = useState(false)
+  const [showDeleted, setShowDeleted] = useState(false)
   const [options, setOptions] = useState(false)
   const [filtering, setFiltering] = useState(false)
   const [saving, setSaving] = useState<'new' | 'rename' | null>(null)
@@ -154,6 +156,7 @@ function CollectionPage({ collection: c, bookmark, missing, onDiscard, locale }:
             {translatableText(c).length > 0 && (
               <Button variant="outline" onClick={() => setTranslating(true)}><Languages />{t('translations.open')}</Button>
             )}
+            <Button variant="outline" size="icon" aria-label={t('deleted.title')} title={t('deleted.title')} onClick={() => setShowDeleted(true)}><ArchiveRestore /></Button>
             <Link to={`/content/${c.name}/new`}><Button><Plus />{t('content.new_item')}</Button></Link>
           </>
         }
@@ -218,6 +221,7 @@ function CollectionPage({ collection: c, bookmark, missing, onDiscard, locale }:
       )}
       <ImportDialog collection={c.name} open={importing} onClose={() => setImporting(false)} />
       {translating && <TranslationsDialog collection={c} open onClose={() => setTranslating(false)} />}
+      {showDeleted && <DeletedSheet collection={c} open onClose={() => setShowDeleted(false)} />}
     </>
   )
 }

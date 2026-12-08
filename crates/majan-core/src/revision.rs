@@ -3,8 +3,9 @@
 //! Every create, update and delete of a user collection item stores a
 //! revision with the item's full column values after the write (`data`,
 //! before it for a delete) and the changed fields with their old and new
-//! values (`delta`). Many-to-many links live in junction tables and are not
-//! part of a revision.
+//! values (`delta`). Many-to-many links are stored as the sorted ids of the
+//! related items (read from the junction table, see [`link_fields`]), and a
+//! revert writes them back like any other field.
 //!
 //! The rules here are pure:
 //! - `delta` compares two snapshots, ignoring bookkeeping columns;
@@ -36,6 +37,19 @@ pub fn delta(before: Option<&Map<String, Value>>, after: Option<&Map<String, Val
             let from = b.get(k).unwrap_or(&Value::Null);
             let to = a.get(k).unwrap_or(&Value::Null);
             (from != to).then(|| (k.clone(), json!({"from": from, "to": to})))
+        })
+        .collect()
+}
+
+/// The many-to-many fields of a collection with their junction table:
+/// `(field, junction, here, there)`.
+pub fn link_fields(collection: &Collection) -> Vec<(&str, &str, &str, &str)> {
+    collection
+        .fields
+        .iter()
+        .filter_map(|f| {
+            let (j, h, t) = f.relation.as_ref()?.junction()?;
+            Some((f.name.as_str(), j.as_str(), h.as_str(), t.as_str()))
         })
         .collect()
 }
@@ -90,7 +104,11 @@ pub fn revert_payload(
         if IGNORED.contains(&key.as_str()) || key == "deleted_at" {
             continue;
         }
-        let field = collection.find_field(key).filter(|f| !f.is_alias());
+        // Columns and many-to-many links; one-to-many lists live on the
+        // other items' rows.
+        let field = collection
+            .find_field(key)
+            .filter(|f| !f.is_alias() || f.relation.as_ref().is_some_and(|r| r.junction().is_some()));
         // Translations are written as a patch that merges locales: clear the
         // locales added since, so the field comes back exactly as it was.
         let value = &match (field.and_then(|f| f.translations.as_ref()), value, current.get(key)) {
@@ -188,5 +206,26 @@ mod tests {
         // Nothing to do when the item already matches.
         let (payload, skipped) = revert_payload(&posts(), &current, &current, |_| true);
         assert!(payload.is_empty() && skipped.is_empty());
+    }
+
+    #[test]
+    fn links_are_part_of_revisions_and_reverts() {
+        let c: Collection = serde_json::from_value(json!({"name": "posts", "fields": [
+            {"name": "title", "type": "string"},
+            {"name": "tags", "type": "alias", "relation": {"kind": "m2m", "collection": "tags",
+                "junction": "post_tag", "here": "post_id", "there": "tag_id"}},
+            {"name": "comments", "type": "alias", "relation": {"kind": "o2m", "collection": "comments", "field": "post"}}
+        ]}))
+        .unwrap();
+        assert_eq!(link_fields(&c), vec![("tags", "post_tag", "post_id", "tag_id")]);
+        let before = obj(json!({"id": 1, "title": "a", "tags": [1, 2]}));
+        let after = obj(json!({"id": 1, "title": "a", "tags": [2, 3]}));
+        assert_eq!(delta(Some(&before), Some(&after)), obj(json!({"tags": {"from": [1, 2], "to": [2, 3]}})));
+        let (payload, skipped) = revert_payload(&c, &before, &after, |_| true);
+        assert_eq!(payload, obj(json!({"tags": [1, 2]})));
+        assert!(skipped.is_empty());
+        // One-to-many lists are not written back from a revision.
+        let (payload, skipped) = revert_payload(&c, &obj(json!({"comments": [1]})), &obj(json!({})), |_| true);
+        assert!(payload.is_empty() && skipped == vec![("comments".into(), Skipped::Gone)]);
     }
 }

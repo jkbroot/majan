@@ -1101,8 +1101,10 @@
       "create": "Created",
       "update": "Updated",
       "delete": "Deleted",
-      "revert": "Restored"
-    }
+      "revert": "Restored",
+      "restore": "Recovered"
+    },
+    "restored_as": "Recovered as item #{{id}}"
   },
   "layouts": {
     "title": "Layout",
@@ -2137,5 +2139,15 @@
     "sort_asc": "Sort ascending",
     "sort_desc": "Sort descending",
     "hide": "Hide column"
+  },
+  "deleted": {
+    "title": "Deleted items",
+    "count_one": "{{count}} item",
+    "count_other": "{{count}} items",
+    "empty": "No deleted items.",
+    "restore": "Recover",
+    "confirm": "Recover this item?",
+    "forbidden": "You may not view deleted items.",
+    "skipped": "Recovered without: {{fields}}."
   }
 }
