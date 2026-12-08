@@ -22,7 +22,7 @@ const MAX_LEN: usize = 2048;
 
 /// One piece of a parsed template.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Part<'a> {
+pub(crate) enum Part<'a> {
     Text(&'a str),
     Slot(&'a str),
 }
@@ -31,7 +31,7 @@ fn bad(m: impl Into<String>) -> CoreError {
     CoreError::InvalidConfig(format!("preview URL: {}", m.into()))
 }
 
-fn parse(template: &str) -> CoreResult<Vec<Part<'_>>> {
+pub(crate) fn parse(template: &str) -> CoreResult<Vec<Part<'_>>> {
     let mut parts = Vec::new();
     let mut rest = template;
     while let Some(open) = rest.find("{{") {

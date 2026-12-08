@@ -39,8 +39,11 @@
     { "id": "geo_point", "group": "advanced", "types": ["json"], "options": {} },
     { "id": "image", "group": "media", "relation": "file", "options": {} },
     { "id": "file", "group": "media", "relation": "file", "options": {} },
-    { "id": "m2o", "group": "relation", "relation": "m2o", "options": {} },
-    { "id": "o2m", "group": "relation", "relation": "o2m", "options": {} },
-    { "id": "m2m", "group": "relation", "relation": "m2m", "options": {} }
+    { "id": "m2o", "group": "relation", "relation": "m2o",
+      "options": { "control": { "kind": "choice", "values": ["select", "radio"] }, "display_fields": { "kind": "related_fields" }, "display_template": { "kind": "related_template" } } },
+    { "id": "o2m", "group": "relation", "relation": "o2m",
+      "options": { "control": { "kind": "choice", "values": ["table", "list"] }, "display_fields": { "kind": "related_fields" }, "display_template": { "kind": "related_template" } } },
+    { "id": "m2m", "group": "relation", "relation": "m2m",
+      "options": { "control": { "kind": "choice", "values": ["select", "checkboxes"] }, "display_fields": { "kind": "related_fields" }, "display_template": { "kind": "related_template" } } }
   ]
 }

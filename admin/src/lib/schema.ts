@@ -5,6 +5,7 @@ import {
 import { useQuery } from '@tanstack/react-query'
 
 import { api } from './api'
+import { defaultLocales, itemLabel, oneLine } from './display'
 import type { Collection, Field, FieldType, Relation } from './types'
 
 /** One entry of the "add field" picker: a storage type plus the interface it starts with. */
@@ -73,25 +74,9 @@ export const collectionLabel = (c: Collection, locale: string) => label(c.labels
 /** Fields stored as columns (not o2m / m2m aliases). */
 export const columnFields = (c: Collection) => c.fields.filter((f) => f.type !== 'alias')
 
-/** Renders a row for relation pickers using the collection's display template. */
+/** Names a row in one line (`lib/display.ts`); components use `useItemLabel` for the content locale. */
 export function displayRow(c: Collection | undefined, row: Record<string, unknown> | null | undefined): string {
-  if (!row) return '—'
-  if (typeof row.original_name === 'string' && !c) return row.original_name
-  const tpl = c?.meta?.display_template
-  const text = (v: unknown) =>
-    v === null || v === undefined ? '' : typeof v === 'object' ? Object.values(v as object).find((x) => typeof x === 'string') ?? '' : String(v)
-  if (tpl) {
-    const out = tpl.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/g, (_, k: string) => text(row[k])).trim()
-    if (out) return out
-  }
-  // Prefer conventional name fields, then any text field that is not a fixed choice.
-  const fields = c ? columnFields(c) : []
-  const first =
-    fields.find((f) => ['title', 'name', 'label', 'subject'].includes(f.name)) ??
-    fields.find((f) => (f.type === 'string' || f.type === 'text') && !f.rules?.choices?.length) ??
-    fields.find((f) => f.type === 'string' || f.type === 'text')
-  const v = first ? text(row[first.name]) : ''
-  return v || `#${String(row.id ?? '')}`
+  return oneLine(itemLabel(c, row, defaultLocales()))
 }
 
 /** All collections, shared cache for the whole panel. */

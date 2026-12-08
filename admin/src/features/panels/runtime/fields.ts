@@ -17,12 +17,12 @@ export function readsSystem(c: Collection | undefined, name: string): boolean {
 export const fieldOf = (c: Collection | undefined, name: string): Field | undefined =>
   c?.fields.find((f) => f.name === name) ?? (readsSystem(c, name) ? SYSTEM.find((f) => f.name === name) : undefined)
 
-/** `fields=` for a widget list: relations expand into readable collections only. */
+/** `fields=` for a widget list: relations expand into readable collections only, so they can be named. */
 export function widgetFields(c: Collection | undefined, all: Collection[], names: string[]): string {
   const out = new Set(readsSystem(c, 'id') ? ['id'] : [])
   for (const n of names) {
     const f = c?.fields.find((x) => x.name === n)
-    const target = f?.relation?.kind === 'm2o' ? f.relation.collection : undefined
+    const target = f?.relation?.collection
     out.add(target && all.some((x) => x.name === target) ? `${n}.*` : n)
   }
   return [...out].join(',')

@@ -26,6 +26,8 @@ export type OptionSpec =
   | { kind: 'choice_labels' }
   | { kind: 'subfields' }
   | { kind: 'block_types' }
+  | { kind: 'related_fields' }
+  | { kind: 'related_template' }
 
 export interface InterfaceDef {
   id: InterfaceId

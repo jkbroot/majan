@@ -15,20 +15,22 @@ import { toPayload } from '@/features/content/item-page'
 import { api, ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
 import { applyState, fieldState, holds } from '@/lib/form'
-import { collectionLabel, displayRow } from '@/lib/schema'
+import { useItemLabel, viewOf } from '@/lib/display'
+import { collectionLabel } from '@/lib/schema'
 import type { Collection, Field, Row } from '@/lib/types'
 
 import { type FormField, type FormTab, pick, type Resource } from '../types'
 
 type Values = Record<string, unknown>
 
-/** The builder's tabs, or one section with every visible field. */
+/** The builder's tabs, or one section with the model's form for app users, or every visible field. */
 export function formOf(r: Resource, c: Collection): FormTab[] {
   const tabs = (r.form?.tabs ?? [])
     .map((t) => ({ ...t, sections: t.sections.map((s) => ({ ...s, fields: s.fields.filter((f) => c.fields.some((x) => x.name === f.field)) })).filter((s) => s.fields.length) }))
     .filter((t) => t.sections.length)
   if (tabs.length) return tabs
-  const fields = c.fields.filter((f) => !f.meta?.hidden)
+  const model = (viewOf(c, 'app')?.form ?? []).map((n) => c.fields.find((f) => f.name === n)).filter((f): f is Field => !!f)
+  const fields = model.length ? model : c.fields.filter((f) => !f.meta?.hidden)
   return [{ sections: [{ columns: 2, fields: fields.map((f) => ({ field: f.name, span: f.meta?.width === 'half' ? 1 : undefined })) }] }]
 }
 
@@ -60,6 +62,7 @@ export function ResourceForm({ resource: r, all, id, onDone, onCreated, onBack, 
 }) {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? 'ar'
+  const itemName = useItemLabel()
   const qc = useQueryClient()
   const isNew = id === 'new'
   const c = all.find((x) => x.name === r.collection)
@@ -142,7 +145,7 @@ export function ResourceForm({ resource: r, all, id, onDone, onCreated, onBack, 
       </button>}
       <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">{isNew ? t('app_panel.new_item', { name: singular }) : displayRow(c, values)}</h1>
+          <h1 className="text-xl font-semibold tracking-tight">{isNew ? t('app_panel.new_item', { name: singular }) : itemName(c, values).title}</h1>
           {!isNew && <p className="mt-1 text-sm text-muted-foreground tabular-nums">{singular} · #{id}</p>}
         </div>
         {!preview && <div className="flex flex-wrap items-center gap-2">

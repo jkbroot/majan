@@ -1388,6 +1388,8 @@ pub fn visible_collections(
             if let Some(l) = c.meta.layout.take() {
                 c.meta.layout = crate::layout::reconciled(&c, l);
             }
+            // Defaults may name fields this viewer cannot read.
+            crate::layout::reconcile_presentation(&mut c);
             Some(c)
         })
         .collect()
@@ -1751,6 +1753,27 @@ mod tests {
         assert!(v.resources.is_empty() && v.navigation.len() == 1 && v.home.is_some());
         let ids: Vec<&str> = v.dashboards[0].widgets.iter().map(|w| w.id.as_str()).collect();
         assert_eq!(ids, ["intro", "go"]);
+    }
+
+    #[test]
+    fn visible_collections_cut_presentation_defaults_to_readable_fields() {
+        let mut cat = catalog();
+        let view = json!({"columns": ["number", "cost", "total"], "form": ["cost", "status"], "display": ["cost", "number"]});
+        cat.get_mut("orders").unwrap().meta.presentation =
+            Some(serde_json::from_value(json!({"staff": view.clone(), "app": view})).unwrap());
+        let staff = vec!["staff".to_owned()];
+        let v = for_viewer(&panel(), &cat, &grants(false, false), &staff);
+        let cols = visible_collections(&v, &cat, &grants(false, false));
+        let orders = cols.iter().find(|c| c.name.as_str() == "orders").unwrap();
+        let app = orders.meta.presentation.as_ref().and_then(|p| p.app.as_ref()).unwrap();
+        assert_eq!(app.columns, ["number", "total"]);
+        assert_eq!(app.form, ["status"]);
+        assert_eq!(app.display, ["number"]);
+        // A reader of cost keeps it.
+        let cols = visible_collections(&v, &cat, &grants(true, false));
+        let orders = cols.iter().find(|c| c.name.as_str() == "orders").unwrap();
+        let app = orders.meta.presentation.as_ref().and_then(|p| p.app.as_ref()).unwrap();
+        assert_eq!(app.columns, ["number", "cost", "total"]);
     }
 
     #[test]

@@ -19,6 +19,7 @@ import { type Collection, type Field, SEARCH_LANGUAGES, type SearchLanguage } fr
 import { FieldSheet } from './field-sheet'
 import { FieldTypePicker } from './field-type-picker'
 import { GroupsEditor } from './form-settings'
+import { PresentationEditor } from './presentation-editor'
 import { WorkflowEditor } from './workflow-editor'
 
 export function SchemaEditorPage() {
@@ -281,6 +282,9 @@ function CollectionSettings({ collection, open, onClose }: { collection: Collect
         </div>
         <FormRow label={t('model.display_template')} hint={t('model.display_template_hint')}>
           <Input dir="ltr" className="font-mono" value={meta.display_template ?? ''} placeholder="{{title}}" onChange={(e) => setMeta({ ...meta, display_template: e.target.value || null })} />
+        </FormRow>
+        <FormRow label={t('presentation.title')} hint={t('presentation.hint')}>
+          <PresentationEditor collection={collection} value={meta.presentation} onChange={(presentation) => setMeta({ ...meta, presentation })} />
         </FormRow>
         <FormRow label={t('model.sort_field')}>
           <Select value={meta.sort_field ?? ''} onChange={(e) => setMeta({ ...meta, sort_field: e.target.value || null })}>

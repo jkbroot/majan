@@ -17,6 +17,7 @@ import { M2OPicker } from '@/features/content/relation-picker'
 import { FileThumb } from '@/features/files/file-thumb'
 import { useFile } from '@/features/files/use-files'
 import { api, ApiError } from '@/lib/api'
+import { viewOf } from '@/lib/display'
 import { cn } from '@/lib/cn'
 import { choiceLabel } from '@/lib/interfaces'
 import { collectionLabel, fieldLabel } from '@/lib/schema'
@@ -35,10 +36,12 @@ export interface ListState {
   f?: Record<string, unknown>
 }
 
-/** Columns the builder chose, or the first fields of the collection. */
+/** Columns the builder chose, the model's default for app users, or the first fields of the collection. */
 export function columnsOf(r: Resource, c: Collection): Column[] {
   const chosen = (r.list?.columns ?? []).filter((col) => fieldOf(c, col.field))
   if (chosen.length) return chosen
+  const model = (viewOf(c, 'app')?.columns ?? []).filter((n) => fieldOf(c, n)).map((field) => ({ field }))
+  if (model.length) return model
   return c.fields
     .filter((f) => !f.meta?.hidden && f.relation?.kind !== 'o2m' && f.relation?.kind !== 'm2m' && f.type !== 'json')
     .slice(0, 6)
@@ -95,7 +98,7 @@ function QuickFilter({ field, value, set, locale }: Quick & { locale: string }) 
   const label = fieldLabel(field, locale)
   const choices = field.rules?.choices ?? []
   if (field.relation?.kind === 'm2o') {
-    return <div className="w-52"><M2OPicker collection={field.relation.collection} value={(value as Row) ?? null} onChange={(v) => set(v ?? undefined)} /></div>
+    return <div className="w-52"><M2OPicker compact field={field} collection={field.relation.collection} value={(value as Row) ?? null} onChange={(v) => set(v ?? undefined)} /></div>
   }
   if (choices.length || field.type === 'boolean') {
     const options = field.type === 'boolean' ? [[true, t('app_panel.yes')], [false, t('app_panel.no')]] : choices.map((c) => [c, choiceLabel(field, c, locale)])

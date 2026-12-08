@@ -33,13 +33,18 @@ export const quickFilterable = (c: Collection | undefined, name: string) => {
   return f ? f.type !== 'alias' && f.type !== 'json' && f.relation?.kind !== 'o2m' && f.relation?.kind !== 'm2m' : name !== 'id'
 }
 
+/** The model's default for app users (`meta.presentation.app`), as fields of `c`. */
+const appView = (c: Collection, key: 'columns' | 'form') =>
+  (c.meta?.presentation?.app?.[key] ?? []).filter((n) => c.fields.some((f) => f.name === n) || (key === 'columns' && SYSTEM.includes(n)))
+
 export function newResource(c: Collection, taken: string[]): Resource {
   const fields = plainFields(c)
+  const columns = appView(c, 'columns')
   return {
     key: freshKey(c.name, taken),
     collection: c.name,
     list: {
-      columns: fields.slice(0, 5).map((f) => ({ field: f.name })),
+      columns: columns.length ? columns.map((field) => ({ field })) : fields.slice(0, 5).map((f) => ({ field: f.name })),
       search: fields.filter((f) => searchable(c, f.name)).slice(0, 3).map((f) => f.name),
       per_page: 25,
     },
@@ -48,8 +53,9 @@ export function newResource(c: Collection, taken: string[]): Resource {
 
 /** One section with the collection's fields, half width where the model says so. */
 export function defaultForm(c: Collection) {
+  const model = appView(c, 'form').map((n) => c.fields.find((f) => f.name === n)!)
   return {
-    tabs: [{ sections: [{ columns: 2, fields: plainFields(c).map((f) => ({ field: f.name, span: f.meta?.width === 'half' ? 1 : undefined })) }] }],
+    tabs: [{ sections: [{ columns: 2, fields: (model.length ? model : plainFields(c)).map((f) => ({ field: f.name, span: f.meta?.width === 'half' ? 1 : undefined })) }] }],
   }
 }
 

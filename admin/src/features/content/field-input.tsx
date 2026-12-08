@@ -1,4 +1,4 @@
-import { ExternalLink, Languages } from 'lucide-react'
+import { ExternalLink, Languages, Plus } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
@@ -7,9 +7,11 @@ import { FormRow, Input, Textarea } from '@/components/ui/input'
 import { ExtensionField } from '@/features/extensions/extension-field'
 import { interfaceRef } from '@/features/extensions/use-extensions'
 import { adminApi } from '@/lib/api'
+import { optionsOf } from '@/lib/interfaces'
 import { cn } from '@/lib/cn'
 import { interfaceOf, type ValueInterface } from '@/lib/interfaces'
-import { displayRow, fieldLabel, isFileField, label, useCollection } from '@/lib/schema'
+import { displayFieldsOf, useItemLabel, useLocales, valueText } from '@/lib/display'
+import { fieldLabel, isFileField, label, useCollection } from '@/lib/schema'
 import type { Field } from '@/lib/types'
 import { languageName, useContentLocales } from '@/lib/server-info'
 
@@ -70,9 +72,9 @@ function Control({ field, value, onChange, readonly, title, values }: {
   if (isFileField(field)) {
     return <FileInput value={(value as Item) ?? null} onChange={onChange} image={iface === 'image'} disabled={readonly} />
   }
-  if (r?.kind === 'm2o') return <M2OPicker collection={r.collection} value={(value as Item) ?? null} onChange={onChange} disabled={readonly} />
-  if (r?.kind === 'm2m') return <M2MPicker collection={r.collection} value={(value as Item[]) ?? []} onChange={onChange} disabled={readonly} />
-  if (r?.kind === 'o2m') return <O2MList collection={r.collection} value={(value as Item[]) ?? []} />
+  if (r?.kind === 'm2o') return <M2OPicker field={field} collection={r.collection} value={(value as Item) ?? null} onChange={onChange} disabled={readonly} />
+  if (r?.kind === 'm2m') return <M2MPicker field={field} collection={r.collection} value={(value as Item[]) ?? []} onChange={onChange} disabled={readonly} />
+  if (r?.kind === 'o2m') return <O2MList field={field} collection={r.collection} back={r.field} owner={values?.id} value={(value as Item[]) ?? []} />
 
   if (field.translations) return <TranslationsInput field={field} value={value} onChange={onChange} readonly={readonly} />
 
@@ -140,23 +142,86 @@ function TranslationsInput({ field, value, onChange, readonly }: { field: Field;
   )
 }
 
-/** One-to-many: read-only list of related items with links (edited from their own collection). */
-function O2MList({ collection, value }: { collection: string; value: Item[] }) {
-  const { t } = useTranslation()
+/**
+ * One-to-many: the related items as a small table of their display fields
+ * (or a list), each opening in its own form, and a link that starts a new one
+ * already pointing here. Links exist in the admin panel only; the items are
+ * edited from their own collection, never through this form.
+ */
+function O2MList({ field, collection, back, owner, value }: { field: Field; collection: string; back?: string; owner?: unknown; value: Item[] }) {
+  const { t, i18n } = useTranslation()
+  const locale = i18n.resolvedLanguage ?? 'ar'
   const { data: target } = useCollection(collection)
-  if (!value.length) return <p className="rounded-md border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">{t('content.no_related')}</p>
+  const name = useItemLabel()
+  const loc = useLocales()
+  const admin = adminApi()
+  const columns = displayFieldsOf(target, field)
+  const asTable = optionsOf(field).control !== 'list' && columns.length > 0
+  const add = admin && back && (typeof owner === 'number' || typeof owner === 'string') ? (
+    <Link to={`/content/${collection}/new?prefill=${encodeURIComponent(`${back}:${owner}`)}`}
+      className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+      <Plus className="size-3.5" />{t('relations.add_related')}
+    </Link>
+  ) : null
+  const open = (row: Item) => admin && (
+    <Link to={`/content/${collection}/${row.id}`} className="text-muted-foreground hover:text-foreground" aria-label={t('content.open')}>
+      <ExternalLink className="size-4" />
+    </Link>
+  )
+  if (!value.length) {
+    return (
+      <div className="flex flex-col items-center gap-2 rounded-md border border-dashed px-3 py-4 text-center text-sm text-muted-foreground">
+        {t('content.no_related')}
+        {add}
+      </div>
+    )
+  }
+  const colField = (n: string) => target?.fields.find((f) => f.name === n)
   return (
-    <ul className="divide-y rounded-md border">
-      {value.map((row) => (
-        <li key={row.id} className="flex items-center gap-2 px-3 py-2 text-sm">
-          <span className="flex-1 truncate">{displayRow(target, row)}</span>
-          <span className="text-xs text-muted-foreground">#{row.id}</span>
-          <Link to={`/content/${collection}/${row.id}`} className="text-muted-foreground hover:text-foreground" aria-label={t('content.open')}>
-            <ExternalLink className="size-4" />
-          </Link>
-        </li>
-      ))}
-    </ul>
+    <div className="overflow-hidden rounded-md border">
+      {asTable ? (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/50 text-xs text-muted-foreground">
+              <tr>
+                {columns.map((n) => {
+                  const f = colField(n)
+                  return <th key={n} className="px-3 py-2 text-start font-medium">{f ? fieldLabel(f, locale) : t(`relations.system.${n}`, { defaultValue: n })}</th>
+                })}
+                <th className="w-8" />
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {value.map((row) => (
+                <tr key={row.id}>
+                  {columns.map((n) => <td key={n} dir="auto" className="max-w-56 truncate px-3 py-2">{valueText(target, n, row[n], loc) || '—'}</td>)}
+                  <td className="px-2">{open(row)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <ul className="divide-y">
+          {value.map((row) => {
+            const l = name(target, row, field)
+            return (
+              <li key={row.id} className="flex items-center gap-2 px-3 py-2 text-sm">
+                <span className="min-w-0 flex-1">
+                  <span dir="auto" className="block truncate">{l.title}</span>
+                  {l.detail.length > 0 && <span dir="auto" className="block truncate text-xs text-muted-foreground">{l.detail.join(' · ')}</span>}
+                </span>
+                <span className="text-xs text-muted-foreground tabular-nums">#{row.id}</span>
+                {open(row)}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <div className="flex items-center justify-between gap-2 border-t bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground">
+        <span>{t('relations.count', { count: value.length })}</span>
+        {add}
+      </div>
+    </div>
   )
 }
-

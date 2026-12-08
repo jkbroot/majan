@@ -11,6 +11,7 @@ import { FileThumb } from '@/features/files/file-thumb'
 import { useFile } from '@/features/files/use-files'
 import { api, ApiError } from '@/lib/api'
 import { cn } from '@/lib/cn'
+import { viewOf } from '@/lib/display'
 import { displayRow, fieldLabel } from '@/lib/schema'
 import type { Collection, Field, ListResponse, Row } from '@/lib/types'
 
@@ -90,8 +91,12 @@ export function TableView({ collection: c, all, locale, contentLocale, search, s
 }) {
   const navigate = useNavigate()
   const columns: Field[] = useMemo(() => {
-    const picked = (chosen ?? []).map((n) => fieldOf(c, n)).filter((f): f is Field => !!f)
-    return picked.length ? picked : c.fields.filter((f) => !f.meta?.hidden && f.relation?.kind !== 'o2m').slice(0, 6)
+    const pick = (names: string[] | undefined) => (names ?? []).map((n) => fieldOf(c, n)).filter((f): f is Field => !!f)
+    const picked = pick(chosen)
+    if (picked.length) return picked
+    // The model's default for staff, then the first fields.
+    const model = pick(viewOf(c, 'staff')?.columns)
+    return model.length ? model : c.fields.filter((f) => !f.meta?.hidden && f.relation?.kind !== 'o2m').slice(0, 6)
   }, [c, chosen])
   const fields = fieldsParam(c, columns.map((f) => f.name))
   const { q, page, setPage, total } = usePage(c, fields, search, sort, filter, contentLocale, PAGE)

@@ -21,7 +21,9 @@ export function configureApi(options: { storagePrefix: string; rewrite?: (path: 
 }
 
 /** True when admin paths go to the admin API as they are (not the app panel). */
-export const adminApi = () => rewrite('/admin/uploads') === '/admin/uploads'
+// `/admin/collections` is always rewritten by the app panel (`/admin/uploads` never was, so it
+// could not tell the two apart).
+export const adminApi = () => rewrite('/admin/collections') === '/admin/collections'
 
 /** Changes the path rewrite (e.g. when the app panel switches panels). */
 export function setRewrite(fn: (path: string) => string) {

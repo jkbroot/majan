@@ -126,6 +126,42 @@ impl<'a> Planner<'a> {
             .ok_or_else(|| CoreError::UnknownCollection(name.to_owned()))
     }
 
+    /// Checks the display options of `owner`'s relation fields against the
+    /// collections they point at (`owner` itself for a self relation), and
+    /// the collection's own item naming and presentation.
+    fn check_display(&self, owner: &Collection) -> CoreResult<()> {
+        for f in &owner.fields {
+            let Some(r) = &f.relation else { continue };
+            let target = r.related().as_str();
+            let target = if target == owner.name.as_str() { Some(owner) } else { self.catalog.get(target) };
+            if let Some(t) = target {
+                crate::display::check_field(f, t)?;
+            }
+        }
+        if let Some(t) = &owner.meta.display_template {
+            crate::display::check_template(owner, t)?;
+        }
+        if let Some(p) = &owner.meta.presentation {
+            crate::layout::check_presentation(owner, p)?;
+        }
+        Ok(())
+    }
+
+    /// Runs `f` on every collection but `skip`, as `plan` already changed
+    /// it; those `f` changes join `plan.upsert` (once each).
+    fn sweep_others(&self, plan: &mut SchemaPlan, skip: &str, mut f: impl FnMut(&mut Collection) -> bool) {
+        for other in self.catalog.values().filter(|o| o.name.as_str() != skip) {
+            if let Some(i) = plan.upsert.iter().position(|u| u.name == other.name) {
+                f(&mut plan.upsert[i]);
+            } else {
+                let mut o = other.clone();
+                if f(&mut o) {
+                    plan.upsert.push(o);
+                }
+            }
+        }
+    }
+
     fn column_sql(&self, table: &str, f: &Field) -> CoreResult<String> {
         let kind = if f.translations.is_some() {
             FieldType::Json
@@ -476,6 +512,7 @@ impl<'a> Planner<'a> {
             crate::preview::check(&c, t)?;
         }
         crate::kinds::check(&c)?;
+        self.check_display(&c)?;
 
         let mut plan = SchemaPlan::default();
         let mut cols = vec![
@@ -541,6 +578,12 @@ impl<'a> Planner<'a> {
             }
             if let Some(t) = &m.preview_url {
                 crate::preview::check(&c, t)?;
+            }
+            if let Some(t) = m.display_template.as_ref().filter(|t| before.meta.display_template.as_ref() != Some(*t)) {
+                crate::display::check_template(&c, t)?;
+            }
+            if let Some(p) = &m.presentation {
+                crate::layout::check_presentation(&c, p)?;
             }
             c.meta = m;
             crate::kinds::check(&c)?;
@@ -626,6 +669,12 @@ impl<'a> Planner<'a> {
         }
         c.fields.push(field.clone());
         crate::form::check(&c)?;
+        if let Some(r) = &field.relation {
+            let target = r.related().as_str();
+            if let Some(t) = if target == collection { Some(&c) } else { self.catalog.get(target) } {
+                crate::display::check_field(&field, t)?;
+            }
+        }
         self.add_reverse(&mut plan, &mut c, &field)?;
         plan.upsert.insert(0, c);
         Ok(plan)
@@ -676,6 +725,14 @@ impl<'a> Planner<'a> {
             f.translations = t;
         }
         f.validate()?;
+        if f.meta.options != before.meta.options
+            && let Some(r) = &f.relation
+        {
+            let target = r.related().as_str();
+            if let Some(t) = if target == collection { Some(&c) } else { self.catalog.get(target) } {
+                crate::display::check_field(&f, t)?;
+            }
+        }
 
         let mut plan = SchemaPlan::default();
         if !f.is_alias() {
@@ -810,6 +867,10 @@ impl<'a> Planner<'a> {
                 }
             }
         }
+        // Display options naming the field follow it, here and in every
+        // collection with a relation pointing here.
+        crate::display::follow_rename(&mut c, collection, from, to.as_str());
+        self.sweep_others(&mut plan, collection, |o| crate::display::follow_rename(o, collection, from, to.as_str()));
         plan.upsert.insert(0, c);
         Ok(plan)
     }
@@ -884,6 +945,15 @@ impl<'a> Planner<'a> {
         crate::form::reconcile(&mut c);
         crate::preview::reconcile(&mut c);
         crate::kinds::reconcile(&mut c);
+        // Display options naming the field go, here and wherever a relation points here.
+        let catalog = self.catalog;
+        let snapshot = c.clone();
+        crate::display::reconcile(&mut c, |n| catalog.get(n));
+        // Only collections pointing here can name the deleted field.
+        self.sweep_others(&mut plan, collection, |o| {
+            let points_here = o.fields.iter().any(|f| f.relation.as_ref().is_some_and(|r| r.related().as_str() == collection));
+            points_here && crate::display::reconcile(o, |n| if n == collection { Some(&snapshot) } else { catalog.get(n) })
+        });
         match &field.relation {
             Some(Relation::M2m {
                 junction: Some(j), ..
@@ -1324,6 +1394,51 @@ mod tests {
         assert!(
             matches!(&authors.find_field("posts").unwrap().relation, Some(Relation::O2m { field, .. }) if field.as_str() == "writer")
         );
+    }
+
+    #[test]
+    fn relation_display_options_are_checked_and_follow_the_related_collection() {
+        let mut cat = sample_catalog();
+        // Checked against the related collection on add and update.
+        let editor = |opts: Value| field(json!({"name": "editor", "type": "big_integer", "nullable": true,
+            "relation": {"kind": "m2o", "collection": "authors"}, "meta": {"interface": "m2o", "options": opts}}));
+        let p = Planner::new(&Postgres, &cat);
+        assert!(p.add_field("posts", editor(json!({"display_fields": ["title"]}))).is_err());
+        assert!(p.add_field("posts", editor(json!({"display_template": "{{posts}}"}))).is_err());
+        let plan = p.add_field("posts", editor(json!({"display_fields": ["name", "secret"], "display_template": "{{name}} <{{secret}}>"}))).unwrap();
+        absorb(&mut cat, &plan);
+        let p = Planner::new(&Postgres, &cat);
+        let patch = |opts: Value| FieldPatch { meta: Some(serde_json::from_value(json!({"interface": "m2o", "options": opts})).unwrap()), ..Default::default() };
+        assert!(p.update_field("posts", "editor", patch(json!({"display_fields": ["nope"]}))).is_err());
+        // A self relation is checked against its own collection.
+        let parent = field(json!({"name": "parent", "type": "big_integer", "nullable": true,
+            "relation": {"kind": "m2o", "collection": "tags"}, "meta": {"interface": "m2o", "options": {"display_fields": ["label"]}}}));
+        p.add_field("tags", parent).unwrap();
+        // The related collection's own naming and presentation.
+        let meta = |m: Value| CollectionPatch { meta: Some(serde_json::from_value(m).unwrap()), ..Default::default() };
+        assert!(p.update_collection("authors", meta(json!({"display_template": "{{posts}}"}))).is_err());
+        assert!(p.update_collection("authors", meta(json!({"presentation": {"app": {"columns": ["posts"]}}}))).is_err());
+        let plan = p.update_collection("authors", meta(json!({"display_template": "{{secret}}", "presentation": {"app": {"columns": ["name", "secret"], "display": ["secret"]}}}))).unwrap();
+        absorb(&mut cat, &plan);
+
+        // Renaming `authors.secret` reaches `posts.editor` and the authors' own settings.
+        let plan = Planner::new(&Postgres, &cat).rename_field("authors", "secret", "email").unwrap();
+        assert_eq!(plan.upsert.iter().filter(|c| c.name.as_str() == "posts").count(), 1);
+        absorb(&mut cat, &plan);
+        let opts = &cat["posts"].find_field("editor").unwrap().meta.options;
+        assert_eq!(opts["display_fields"], json!(["name", "email"]));
+        assert_eq!(opts["display_template"], json!("{{name}} <{{email}}>"));
+        assert_eq!(cat["authors"].meta.display_template.as_deref(), Some("{{email}}"));
+        assert_eq!(cat["authors"].meta.presentation.as_ref().unwrap().app.as_ref().unwrap().columns, ["name", "email"]);
+
+        // Deleting it drops it everywhere.
+        let plan = Planner::new(&Postgres, &cat).delete_field("authors", "email").unwrap();
+        absorb(&mut cat, &plan);
+        let opts = &cat["posts"].find_field("editor").unwrap().meta.options;
+        assert_eq!(*opts, json!({"display_fields": ["name"]}));
+        assert_eq!(cat["authors"].meta.display_template, None);
+        assert_eq!(cat["authors"].meta.presentation.as_ref().unwrap().app.as_ref().unwrap().display, Vec::<String>::new());
+        assert_eq!(cat["authors"].meta.presentation.as_ref().unwrap().app.as_ref().unwrap().columns, ["name"]);
     }
 
     #[test]

@@ -77,7 +77,13 @@ export interface CollectionMeta {
   archive?: { field: string; value: unknown; unarchive?: unknown } | null
   /** States and allowed transitions (`majan_core::workflow`). */
   workflow?: Workflow | null
+  /** Default table, form and item naming per audience (`majan_core::layout::Presentation`). */
+  presentation?: Presentation | null
 }
+
+/** One audience's defaults: table columns, form fields, and the fields that name an item. */
+export interface PresentationView { columns?: string[]; form?: string[]; display?: string[] }
+export interface Presentation { staff?: PresentationView | null; app?: PresentationView | null }
 
 export interface WorkflowState {
   value: string

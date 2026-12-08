@@ -11,9 +11,12 @@ import { EXT_PREFIX, extensionLabel, extensionRef, findExtension, interfaceRef, 
 import { JsonField } from '@/features/flows/json-field'
 import { cn } from '@/lib/cn'
 import { type BlockType, type InterfaceDef, interfaceOf, interfacesFor, type Labels, optionsOf, type OptionSpec, type Subfield, type SubKind } from '@/lib/interfaces'
+import { useCollections } from '@/lib/schema'
 import type { Collection, Field } from '@/lib/types'
 
+import { FieldListPicker } from './field-list-picker'
 import { INTERFACE_ICONS } from './interface-icons'
+import { displayChoices } from './presentation-editor'
 
 const CHOICE_IFACES = ['select', 'radio', 'buttons', 'checkboxes', 'tags']
 const SUB_KINDS: SubKind[] = ['string', 'text', 'rich_text', 'number', 'boolean', 'date']
@@ -81,7 +84,8 @@ export function InterfaceSettings({ field, collection, catalog, onChange }: {
     const next = { ...options }
     if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) delete next[key]
     else next[key] = v
-    onChange({ ...field, meta: { ...field.meta, options: next } })
+    // Options need an interface on the server; a relation field may have none set yet.
+    onChange({ ...field, meta: { ...field.meta, interface: field.meta?.interface || current, options: next } })
   }
 
   return (
@@ -153,7 +157,11 @@ function OptionControl({ name, spec, value, collection, field, onChange }: {
   field: Field
   onChange: (v: unknown) => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = i18n.resolvedLanguage ?? 'ar'
+  const { data: all = [] } = useCollections()
+  // The collection a relation points at, whose fields name its items.
+  const target = all.find((c) => c.name === field.relation?.collection) ?? (field.relation?.collection === collection.name ? collection : undefined)
   const label = t(`iface.opt.${name}`)
   const hint = t(`iface.opt_hint.${name}`, { defaultValue: '' }) || undefined
   switch (spec.kind) {
@@ -180,8 +188,21 @@ function OptionControl({ name, spec, value, collection, field, onChange }: {
       return (
         <FormRow label={label} hint={hint}>
           <Select className="w-48" value={typeof value === 'string' ? value : spec.values[0]} onChange={(e) => onChange(e.target.value)}>
-            {spec.values.map((v) => <option key={v} value={v}>{v}</option>)}
+            {spec.values.map((v) => <option key={v} value={v}>{t(`iface.opt_value.${name}.${v}`, { defaultValue: v })}</option>)}
           </Select>
+        </FormRow>
+      )
+    case 'related_fields':
+      return (
+        <FormRow label={label} hint={hint}>
+          <FieldListPicker max={5} choices={displayChoices(target, locale)} value={Array.isArray(value) ? (value as string[]) : []} onChange={onChange} />
+        </FormRow>
+      )
+    case 'related_template':
+      return (
+        <FormRow label={label} hint={hint}>
+          <Input dir="ltr" className="font-mono" maxLength={255} placeholder={displayChoices(target, locale).slice(0, 2).map((c) => `{{${c.name}}}`).join(' – ')}
+            value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} />
         </FormRow>
       )
     case 'field': {

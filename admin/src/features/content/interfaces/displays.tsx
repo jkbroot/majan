@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 
 import { cn } from '@/lib/cn'
 import { choiceLabel, formatDate, type InterfaceId, interfaceOf, optionsOf, pickLabel } from '@/lib/interfaces'
-import { displayRow } from '@/lib/schema'
+import { oneLine, useItemLabel } from '@/lib/display'
 import type { Collection, Field, Row } from '@/lib/types'
 
 import { iconFor } from './icons'
@@ -20,18 +20,32 @@ function Chips({ items }: { items: string[] }) {
   const shown = items.slice(0, 3)
   return (
     <span className="inline-flex items-center gap-1">
-      {shown.map((s) => <span key={s} className="rounded bg-accent px-1.5 py-0.5 text-xs text-accent-foreground">{s}</span>)}
+      {shown.map((s, i) => <span key={i} className="rounded bg-accent px-1.5 py-0.5 text-xs text-accent-foreground">{s}</span>)}
       {items.length > shown.length && <span className="text-xs text-muted-foreground">+{items.length - shown.length}</span>}
     </span>
   )
 }
 
 const plain = ({ value }: DisplayProps) => <span dir="auto">{String(value)}</span>
-const related = ({ field, value, all }: DisplayProps) => {
+/** Related items named as the field asks (`lib/display.ts`), in the content language. */
+function Related({ field, value, all }: DisplayProps) {
+  const name = useItemLabel()
   const target = all.find((c) => c.name === field.relation?.collection)
-  if (Array.isArray(value)) return value.length ? <span dir="auto">{value.map((r) => displayRow(target, r as Row)).join('، ')}</span> : <Dash />
-  return <span dir="auto">{displayRow(target, value as Row)}</span>
+  if (Array.isArray(value)) {
+    if (!value.length) return <Dash />
+    const labels = value.map((r) => name(target, r as Row, field))
+    return <span title={labels.map(oneLine).join('\n')}><Chips items={labels.map((l) => l.title)} /></span>
+  }
+  if (typeof value !== 'object') return <span className="tabular-nums text-muted-foreground">#{String(value)}</span>
+  const l = name(target, value as Row, field)
+  return (
+    <span dir="auto" title={oneLine(l)}>
+      {l.title}
+      {l.detail.length > 0 && <span className="text-muted-foreground"> · {l.detail.join(' · ')}</span>}
+    </span>
+  )
 }
+const related = (p: DisplayProps) => <Related {...p} />
 const choice = ({ field, value, locale }: DisplayProps) => <span dir="auto">{choiceLabel(field, value, locale)}</span>
 const list = ({ field, value, locale }: DisplayProps) =>
   Array.isArray(value) && value.length ? <Chips items={value.map((v) => choiceLabel(field, v, locale))} /> : <Dash />

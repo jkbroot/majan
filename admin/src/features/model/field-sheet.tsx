@@ -303,7 +303,7 @@ export function FieldSheet({ collection, preset, field, onClose }: {
 
       {tab === 'display' && (
         <div className="space-y-5">
-          {!isRelation && <InterfaceSettings field={draft} collection={collection} catalog={catalog} onChange={setDraft} />}
+          {(!isRelation || !isFileField(draft)) && <InterfaceSettings field={draft} collection={collection} catalog={catalog} onChange={setDraft} />}
           <FormRow label={t('field.width')}>
             <div className="inline-flex rounded-md border p-0.5">
               {(['full', 'half'] as const).map((w) => (

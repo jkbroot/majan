@@ -996,7 +996,10 @@
       "fields": "Item fields",
       "max_items": "Most items",
       "images": "Allow images",
-      "blocks": "Block types"
+      "blocks": "Block types",
+      "control": "Control",
+      "display_fields": "Shown fields",
+      "display_template": "Display template"
     },
     "opt_hint": {
       "source": "The Generate button builds the slug from this field.",
@@ -1005,7 +1008,10 @@
       "hijri": "Umm al-Qura calendar, under the field and in tables.",
       "step": "The gap between two values. Minimum and maximum are in Validation.",
       "images": "From the file library; public files only.",
-      "blocks": "Each type has a key, a name and fields. A type with no fields works as a divider."
+      "blocks": "Each type has a key, a name and fields. A type with no fields works as a divider.",
+      "control": "A searchable dropdown, or a visible list for small collections.",
+      "display_fields": "Fields of the related item shown in pickers and tables, in order: the first is the title, the rest a second line. Translatable fields show in the reader's language.",
+      "display_template": "Instead of shown fields, e.g. {{name}} – {{sku}}."
     },
     "ui": {
       "md_bold": "Bold",
@@ -1081,6 +1087,15 @@
     "blocks": {
       "name": "Blocks",
       "hint": "Content built from ordered blocks you define (text, quote, …), each with its own fields, for flexible pages."
+    },
+    "opt_value": {
+      "control": {
+        "select": "Dropdown",
+        "radio": "Radio buttons",
+        "checkboxes": "Checkboxes",
+        "table": "Table",
+        "list": "List"
+      }
     }
   },
   "history": {
@@ -2177,5 +2192,36 @@
     "reset": "Back to the original text",
     "none": "No matching texts.",
     "more": "{{count}} more; narrow the search."
+  },
+  "relations": {
+    "no_matches": "No matches",
+    "more": "Showing {{shown}} of {{total}}; search to narrow",
+    "clear_all": "Clear all",
+    "add_related": "Add related item",
+    "count_one": "1 item",
+    "count_other": "{{count}} items",
+    "system": {
+      "id": "ID",
+      "created_at": "Created",
+      "updated_at": "Updated"
+    }
+  },
+  "presentation": {
+    "title": "Default presentation",
+    "hint": "What shows by default in the table and the form, and how an item is named where another points at it. Presentation only: policies still decide.",
+    "staff": "Panel staff",
+    "app": "App users",
+    "staff_hint": "The admin panel. A saved collection layout or the reader's own choice comes before these columns.",
+    "app_hint": "The app panel (/app/). What the panel builder sets per resource comes first.",
+    "columns": "Table columns",
+    "columns_hint": "Empty: the first fields.",
+    "form": "Form fields",
+    "form_hint": "In order. Empty: every visible field.",
+    "display": "Item name",
+    "display_hint": "Up to 5 fields that name an item in pickers and tables, unless the relation field sets its own.",
+    "add_field": "Add field",
+    "earlier": "Move earlier",
+    "later": "Move later",
+    "remove": "Remove"
   }
 }

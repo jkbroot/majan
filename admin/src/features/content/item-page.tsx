@@ -11,7 +11,8 @@ import { ErrorNote, PageHeader, Skeleton } from '@/components/ui/misc'
 import { api, ApiError } from '@/lib/api'
 import { type ItemsEvent, useItemsChanged } from '@/lib/realtime'
 import { missingRequired } from '@/lib/form'
-import { displayRow, useCollection } from '@/lib/schema'
+import { useItemLabel, viewOf } from '@/lib/display'
+import { useCollection } from '@/lib/schema'
 import { cn } from '@/lib/cn'
 import { useContentLocale, useContentLocales, useServerInfo } from '@/lib/server-info'
 import type { Field, Row } from '@/lib/types'
@@ -52,6 +53,7 @@ export function ItemPage() {
   const { name = '', id = 'new' } = useParams()
   const isNew = id === 'new'
   const { t } = useTranslation()
+  const itemName = useItemLabel()
   const navigate = useNavigate()
   const qc = useQueryClient()
   const { data: collection } = useCollection(name)
@@ -118,7 +120,13 @@ export function ItemPage() {
   const fields = useMemo(() => (collection?.fields ?? []).filter((f) => !f.meta?.hidden), [collection])
   // The workflow state moves only through its transitions (the bar above the form).
   const workflow = collection?.meta?.workflow ?? null
-  const formFields = useMemo(() => fields.filter((f) => f.name !== workflow?.field), [fields, workflow])
+  // The model's staff form (`meta.presentation.staff.form`) picks and orders the fields shown.
+  const formFields = useMemo(() => {
+    const rest = fields.filter((f) => f.name !== workflow?.field)
+    const order = viewOf(collection, 'staff')?.form ?? []
+    if (!order.length) return rest
+    return order.map((n) => rest.find((f) => f.name === n)).filter((f): f is Field => !!f)
+  }, [fields, workflow, collection])
   const { locales: contentLocales } = useContentLocales()
   const shareLinks = !!useServerInfo().data?.share_links
   // Relations are loaded as rows so pickers can display them; translations come as full objects.
@@ -137,13 +145,31 @@ export function ItemPage() {
   })
   const shown = versionKey ? version.data?.item : item.data
 
+  // `?prefill=field:id` (from a one-to-many list) starts a new item pointing at that row.
+  const prefill = useMemo(() => {
+    const [field, key] = (params.get('prefill') ?? '').split(':')
+    const f = fields.find((x) => x.name === field && x.relation?.kind === 'm2o')
+    return f && /^\d+$/.test(key ?? '') && f.relation ? { field: f.name, collection: f.relation.collection, id: Number(key) } : null
+  }, [params, fields])
+  const prefilled = useQuery({
+    queryKey: ['item', prefill?.collection, prefill?.id, 'prefill'],
+    queryFn: () => api.get<{ data: Row }>(`/admin/items/${prefill!.collection}/${prefill!.id}`).then((r) => r.data),
+    enabled: isNew && !!prefill,
+  })
   useEffect(() => {
     if (isNew) {
       const defaults: Values = {}
       for (const f of fields) if (f.default !== null && f.default !== undefined) defaults[f.name] = f.default
+      if (prefill) defaults[prefill.field] = { id: prefill.id }
       setValues(defaults)
     } else if (shown) setValues(shown)
-  }, [isNew, shown, fields])
+  }, [isNew, shown, fields, prefill])
+  // The prefilled row arrives later: name it without touching what was typed meanwhile.
+  useEffect(() => {
+    const row = prefilled.data
+    if (!isNew || !prefill || !row) return
+    setValues((prev) => ((prev[prefill.field] as Row | null | undefined)?.id === prefill.id ? { ...prev, [prefill.field]: row } : prev))
+  }, [isNew, prefill, prefilled.data])
 
   const onRemote = useCallback((e: ItemsEvent) => {
     if (isNew || Date.now() < ownWriteUntil.current || (e.keys.length > 0 && !e.keys.includes(Number(id)))) return
@@ -217,7 +243,7 @@ export function ItemPage() {
   return (
     <>
       <PageHeader
-        title={isNew ? t('content.new_item') : displayRow(collection, values)}
+        title={isNew ? t('content.new_item') : itemName(collection, values).title}
         description={isNew ? undefined : (
           <span className="flex flex-wrap items-center gap-3">
             <span className="tabular-nums">#{id}</span>

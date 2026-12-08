@@ -216,6 +216,7 @@ pub fn reconcile(c: &mut Collection) {
     if let Some(layout) = c.meta.layout.take() {
         c.meta.layout = reconciled(c, layout);
     }
+    reconcile_presentation(c);
 }
 
 /// [`reconcile`] for a layout kept outside the collection (a saved view).
@@ -249,6 +250,103 @@ pub fn reconciled(c: &Collection, mut layout: Layout) -> Option<Layout> {
         Layout::Extension { .. } => {}
     }
     check(c, &layout).is_ok().then_some(layout)
+}
+
+/// How a collection shows by default to each audience: panel staff (and
+/// super admins) and app users in the app panel. Presentation only, never a
+/// permission: every reader still sees only the fields they may read.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Presentation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub staff: Option<View>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<View>,
+}
+
+/// One audience's defaults.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct View {
+    /// Table columns, in order (a saved layout or the reader's own choice wins).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub columns: Vec<String>,
+    /// Fields of the item form, in order; empty shows every field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub form: Vec<String>,
+    /// Fields that name an item where another item points at it
+    /// (`majan_core::display`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub display: Vec<String>,
+}
+
+impl View {
+    fn is_empty(&self) -> bool {
+        self.columns.is_empty() && self.form.is_empty() && self.display.is_empty()
+    }
+}
+
+fn check_view(c: &Collection, v: &View, who: &str) -> CoreResult<()> {
+    let bad = |m: String| CoreError::InvalidConfig(format!("presentation ({who}): {m}"));
+    if v.columns.len() > MAX_COLUMNS {
+        return Err(bad(format!("at most {MAX_COLUMNS} columns")));
+    }
+    for (i, col) in v.columns.iter().enumerate() {
+        if v.columns[..i].contains(col) {
+            return Err(bad(format!("column `{col}` is listed twice")));
+        }
+        shown(c, col).map_err(|e| bad(crate::display::message(e)))?;
+    }
+    for (i, f) in v.form.iter().enumerate() {
+        if v.form[..i].contains(f) {
+            return Err(bad(format!("form field `{f}` is listed twice")));
+        }
+        if c.find_field(f).is_none() {
+            return Err(bad(format!("unknown form field `{f}`")));
+        }
+    }
+    crate::display::check_fields(c, &v.display).map_err(|e| bad(crate::display::message(e)))
+}
+
+/// Checks both audiences' defaults against the collection.
+pub fn check_presentation(c: &Collection, p: &Presentation) -> CoreResult<()> {
+    if let Some(v) = &p.staff {
+        check_view(c, v, "staff")?;
+    }
+    if let Some(v) = &p.app {
+        check_view(c, v, "app")?;
+    }
+    Ok(())
+}
+
+/// Points the presentation at a renamed field.
+pub fn follow_presentation_rename(p: &mut Presentation, from: &str, to: &str) {
+    for v in [&mut p.staff, &mut p.app].into_iter().flatten() {
+        for list in [&mut v.columns, &mut v.form, &mut v.display] {
+            crate::display::rename_in(list, from, to);
+        }
+    }
+}
+
+/// Drops names that no longer fit; an audience left with nothing goes, and
+/// so does a presentation with neither.
+pub fn reconcile_presentation(c: &mut Collection) {
+    let Some(mut p) = c.meta.presentation.take() else {
+        return;
+    };
+    for slot in [&mut p.staff, &mut p.app] {
+        if let Some(v) = slot.as_mut() {
+            v.columns.retain(|n| shown(c, n).is_ok());
+            v.form.retain(|n| c.find_field(n).is_some());
+            v.display.retain(|n| crate::display::fits(c, n));
+            if v.is_empty() {
+                *slot = None;
+            }
+        }
+    }
+    if p.staff.is_some() || p.app.is_some() {
+        c.meta.presentation = Some(p);
+    }
 }
 
 #[cfg(test)]
@@ -392,5 +490,48 @@ mod tests {
         c.fields.retain(|f| f.name.as_str() != "ends_at");
         reconcile(&mut c);
         assert_eq!(c.meta.layout, Some(layout(json!({"type": "calendar", "start": "publish_on"}))));
+    }
+
+    #[test]
+    fn presentation_is_checked_followed_and_reconciled() {
+        let mut c = posts();
+        let p: Presentation = serde_json::from_value(json!({
+            "staff": {"columns": ["title", "author", "created_at"], "form": ["title", "body", "comments"], "display": ["title", "status"]},
+            "app": {"columns": ["title"], "display": ["name"]}
+        }))
+        .unwrap();
+        check_presentation(&c, &p).unwrap();
+        for bad in [
+            json!({"staff": {"columns": ["comments"]}}),
+            json!({"staff": {"columns": ["title", "title"]}}),
+            json!({"app": {"form": ["nope"]}}),
+            json!({"app": {"form": ["id"]}}),
+            json!({"app": {"form": ["title", "title"]}}),
+            json!({"app": {"display": ["extra"]}}),
+            json!({"app": {"display": ["comments"]}}),
+        ] {
+            let p: Presentation = serde_json::from_value(bad.clone()).unwrap();
+            assert!(check_presentation(&c, &p).is_err(), "{bad}");
+        }
+        assert!(serde_json::from_value::<Presentation>(json!({"customers": {}})).is_err());
+        assert!(serde_json::from_value::<Presentation>(json!({"app": {"cols": []}})).is_err());
+
+        let mut q = p.clone();
+        follow_presentation_rename(&mut q, "title", "heading");
+        assert_eq!(q.staff.as_ref().unwrap().columns, ["heading", "author", "created_at"]);
+        assert_eq!(q.staff.as_ref().unwrap().display, ["heading", "status"]);
+        assert_eq!(q.app.as_ref().unwrap().columns, ["heading"]);
+
+        c.meta.presentation = Some(p);
+        c.fields.retain(|f| f.name.as_str() != "title" && f.name.as_str() != "name");
+        reconcile_presentation(&mut c);
+        let p = c.meta.presentation.clone().unwrap();
+        assert_eq!(p.staff.unwrap().form, ["body", "comments"]);
+        // The app view named only removed fields: it goes.
+        assert_eq!(p.app, None);
+        c.fields.clear();
+        reconcile_presentation(&mut c);
+        // System columns stay.
+        assert_eq!(c.meta.presentation.unwrap().staff.unwrap(), View { columns: vec!["created_at".into()], ..Default::default() });
     }
 }

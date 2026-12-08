@@ -43,6 +43,7 @@ pub mod csvio;
 pub mod dashboard;
 pub mod ddl;
 pub mod dialect;
+pub mod display;
 pub mod endpoint;
 pub mod error;
 pub mod bookmark;

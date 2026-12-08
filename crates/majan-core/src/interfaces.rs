@@ -88,6 +88,10 @@ pub enum OptionSpec {
     Subfields,
     /// Block types of a blocks field: type, labels and sub-fields each.
     BlockTypes,
+    /// Fields of the related collection that name an item (`display`).
+    RelatedFields,
+    /// A `{{field}}` template over the related collection (`display`).
+    RelatedTemplate,
 }
 
 /// The shared catalog, parsed once.
@@ -290,6 +294,8 @@ fn check_option(spec: &OptionSpec, v: &Value) -> Result<(), String> {
             m.values().try_for_each(labels_ok)
         }
         OptionSpec::Subfields => subfields_ok(v, false),
+        OptionSpec::RelatedFields => crate::display::fields_shape(v),
+        OptionSpec::RelatedTemplate => crate::display::template_shape(v),
         OptionSpec::BlockTypes => {
             let a = v.as_array().ok_or("expected a list of block types")?;
             if a.is_empty() || a.len() > MAX_BLOCK_TYPES {
@@ -624,6 +630,34 @@ mod tests {
 
     fn field(v: Value) -> Field {
         serde_json::from_value(v).unwrap()
+    }
+
+    #[test]
+    fn relation_editors_take_a_control_and_display_options() {
+        let rel = |kind: &str, iface: &str, options: Value| {
+            let (ty, extra) = if kind == "o2m" {
+                ("alias", json!({"kind": "o2m", "collection": "orders", "field": "customer"}))
+            } else if kind == "m2m" {
+                ("alias", json!({"kind": "m2m", "collection": "tags"}))
+            } else {
+                ("big_integer", json!({"kind": "m2o", "collection": "customers"}))
+            };
+            check_meta(&field(json!({"name": "r", "type": ty, "relation": extra, "meta": {"interface": iface, "options": options}})))
+        };
+        rel("m2o", "m2o", json!({"control": "radio", "display_fields": ["name", "phone"], "display_template": "{{name}}"})).unwrap();
+        rel("m2m", "m2m", json!({"control": "checkboxes", "display_fields": ["name"]})).unwrap();
+        rel("o2m", "o2m", json!({"control": "table", "display_fields": ["number", "total"]})).unwrap();
+        for (kind, opts) in [
+            ("m2o", json!({"control": "checkboxes"})),
+            ("m2m", json!({"control": "radio"})),
+            ("o2m", json!({"control": "select"})),
+            ("m2o", json!({"display_fields": []})),
+            ("m2o", json!({"display_fields": ["Bad Name"]})),
+            ("m2o", json!({"display_template": "no slots"})),
+            ("m2o", json!({"columns": ["a"]})),
+        ] {
+            assert!(rel(kind, kind, opts.clone()).is_err(), "{kind} {opts}");
+        }
     }
 
     #[test]

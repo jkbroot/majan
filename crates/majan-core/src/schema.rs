@@ -377,6 +377,9 @@ pub struct CollectionMeta {
     /// States and allowed transitions (`majan_core::workflow`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow: Option<crate::workflow::Workflow>,
+    /// Default table, form and item naming for staff and app users.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presentation: Option<crate::layout::Presentation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
