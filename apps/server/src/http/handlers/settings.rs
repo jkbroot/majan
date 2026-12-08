@@ -103,7 +103,7 @@ pub async fn update(
 ) -> laravel::Result<Json<Value>> {
     require_platform(&admin)?;
     let raw: Value = request.json()?;
-    let s: Settings = serde_json::from_value(raw).map_err(|e| laravel::abort_with(422, e.to_string()))?;
+    let mut s: Settings = serde_json::from_value(raw).map_err(|e| laravel::abort_with(422, e.to_string()))?;
     let catalog = engine
         .list()
         .await
@@ -122,7 +122,18 @@ pub async fn update(
             laravel::abort!(422, "settings: the sign-up role `{role}` is not an app role");
         }
     }
-    stored::save(&engine, &s, admin.id).await?;
+    // Folders and panel texts have their own routes; a settings form that
+    // does not send them keeps the stored ones.
+    let s = stored::modify(&engine, admin.id, move |cur| {
+        if s.content_folders.is_none() {
+            s.content_folders = cur.content_folders.take();
+        }
+        if s.ui_strings.is_none() {
+            s.ui_strings = cur.ui_strings.take();
+        }
+        *cur = s;
+    })
+    .await?;
     let entry = AuditEntry {
         actor: format!("admin:{}", admin.id),
         action: "update".into(),
@@ -133,6 +144,38 @@ pub async fn update(
     };
     audit(&engine, entry).await;
     Ok(Json(json!({ "data": body(&engine).await? })))
+}
+
+/// `GET /admin/ui-strings`: the panel's text overrides, for every panel account.
+pub async fn ui_strings(_: Authenticated<Admin>, engine: Inject<Engine>) -> laravel::Result<Json<Value>> {
+    let s = stored::stored(&engine).await?;
+    Ok(Json(json!({ "data": s.ui_strings.clone().unwrap_or_default() })))
+}
+
+/// `PUT /admin/ui-strings` `{data: {locale: {key: text}}}`: replaces them. Super admins only.
+pub async fn save_ui_strings(
+    Authenticated(admin): Authenticated<Admin>,
+    engine: Inject<Engine>,
+    request: Request,
+) -> laravel::Result<Json<Value>> {
+    require_platform(&admin)?;
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Body {
+        data: majan_core::ui_text::Strings,
+    }
+    let body: Body = serde_json::from_value(request.json()?).map_err(|e| laravel::abort_with(422, e.to_string()))?;
+    let s = stored::set_ui_strings(&engine, body.data, admin.id).await?;
+    let entry = AuditEntry {
+        actor: format!("admin:{}", admin.id),
+        action: "update".into(),
+        collection: "majan_settings".into(),
+        item: None,
+        ip: Some(request.ip().to_string()),
+        payload: Some(json!({ "ui_strings": s.ui_strings })),
+    };
+    audit(&engine, entry).await;
+    Ok(Json(json!({ "data": s.ui_strings.unwrap_or_default() })))
 }
 
 async fn audit(engine: &Engine, entry: AuditEntry) {

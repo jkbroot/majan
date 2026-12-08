@@ -8,6 +8,7 @@ import { AssistantButton } from '@/features/assistant/assistant'
 import { moduleAt, moduleIcon, modulePath } from '@/features/extensions/module-page'
 import { extensionLabel, extensionRef, extensionsOfKind, useExtensions } from '@/features/extensions/use-extensions'
 import { NotificationBell } from '@/features/notifications/notification-bell'
+import { useApplyUiTexts } from '@/features/settings/ui-texts'
 import { cn } from '@/lib/cn'
 import { useRealtime } from '@/lib/realtime'
 import { useServerInfo } from '@/lib/server-info'
@@ -39,6 +40,7 @@ export function AppShell() {
   // A plugin module (`/x/...`) is none of the built-in ones.
   const extension = pathname.startsWith('/x/')
   const nav = useNavOpen()
+  useApplyUiTexts()
   const [mobileNav, setMobileNav] = useState(false)
   useEffect(() => setMobileNav(false), [pathname])
   // Only modules with a list (collections, flows) get the sidebar.

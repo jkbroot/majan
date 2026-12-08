@@ -1239,6 +1239,7 @@
       "files": "Files",
       "backups": "Backups",
       "mail": "Email",
+      "texts": "Panel texts",
       "system": "System"
     },
     "unsaved": "Unsaved changes",
@@ -2164,5 +2165,17 @@
     "move_to": "Move to…",
     "hide": "Hide from the list",
     "show": "Show in the list"
+  },
+  "ui_texts": {
+    "language": "Language",
+    "locale": {
+      "ar": "Arabic",
+      "en": "English"
+    },
+    "search": "Search texts…",
+    "only_changed": "Changed only ({{count}})",
+    "reset": "Back to the original text",
+    "none": "No matching texts.",
+    "more": "{{count}} more; narrow the search."
   }
 }

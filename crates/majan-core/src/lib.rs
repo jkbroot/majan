@@ -95,5 +95,6 @@ pub mod typegen;
 pub mod totp;
 pub mod webauthn;
 pub mod workflow;
+pub mod ui_text;
 
 pub use error::{CoreError, CoreResult};

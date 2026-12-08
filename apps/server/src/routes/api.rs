@@ -186,6 +186,8 @@ pub fn routes(route: &mut Router) {
         route.delete("/admin/items/{collection}/{id}", items::admin_destroy);
         route.get("/admin/settings", settings::show);
         route.put("/admin/settings", settings::update);
+        route.get("/admin/ui-strings", settings::ui_strings);
+        route.put("/admin/ui-strings", settings::save_ui_strings);
         route.post("/admin/settings/mail-test", settings::mail_test).middleware(Throttle::per_minute(5).bucket("mail-test"));
         route.get("/admin/auth/identities", admin_auth::identities);
         route.post("/admin/auth/link/{provider}", admin_auth::link).middleware(Throttle::per_minute(10).bucket("admin-sso"));

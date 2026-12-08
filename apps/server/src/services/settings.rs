@@ -48,26 +48,9 @@ pub async fn effective(engine: &Engine) -> laravel::Result<Effective> {
     Ok(settings::effective(profile::load()?, &*stored(engine).await?))
 }
 
-/// Saves the panel's changes; the caller has checked them.
-pub async fn save(engine: &Engine, s: &Settings, by: i64) -> laravel::Result<()> {
-    sqlx::query(
-        "INSERT INTO majan_settings (key, value, updated_by, updated_at) VALUES ($1, $2, $3, now())
-         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()",
-    )
-    .bind(KEY)
-    .bind(sqlx::types::Json(s))
-    .bind(by)
-    .execute(engine.pool())
-    .await
-    .map_err(error::database)?;
-    remember(Arc::new(s.clone()));
-    Ok(())
-}
-
-/// Replaces the content folders only, reading the stored settings under a
-/// row lock so a concurrent save of other settings is never undone.
-pub async fn set_folders(engine: &Engine, folders: Vec<majan_core::nav::Folder>, by: i64) -> laravel::Result<Settings> {
-    majan_core::nav::check(&folders).map_err(error::core)?;
+/// Changes one part of the stored settings, reading them under a row lock
+/// so a concurrent save of other settings is never undone.
+pub async fn modify(engine: &Engine, by: i64, change: impl FnOnce(&mut Settings)) -> laravel::Result<Settings> {
     let mut tx = engine.pool().begin().await.map_err(error::database)?;
     sqlx::query("INSERT INTO majan_settings (key, value, updated_by, updated_at) VALUES ($1, '{}', $2, now()) ON CONFLICT (key) DO NOTHING")
         .bind(KEY)
@@ -82,7 +65,7 @@ pub async fn set_folders(engine: &Engine, folders: Vec<majan_core::nav::Folder>,
             .await
             .map_err(error::database)?;
     let mut s: Settings = serde_json::from_value(raw.0).unwrap_or_default();
-    s.content_folders = if folders.is_empty() { None } else { Some(folders) };
+    change(&mut s);
     sqlx::query("UPDATE majan_settings SET value = $2, updated_by = $3, updated_at = now() WHERE key = $1")
         .bind(KEY)
         .bind(sqlx::types::Json(&s))
@@ -93,6 +76,19 @@ pub async fn set_folders(engine: &Engine, folders: Vec<majan_core::nav::Folder>,
     tx.commit().await.map_err(error::database)?;
     remember(Arc::new(s.clone()));
     Ok(s)
+}
+
+/// Replaces the content folders only.
+pub async fn set_folders(engine: &Engine, folders: Vec<majan_core::nav::Folder>, by: i64) -> laravel::Result<Settings> {
+    majan_core::nav::check(&folders).map_err(error::core)?;
+    modify(engine, by, |s| s.content_folders = if folders.is_empty() { None } else { Some(folders) }).await
+}
+
+/// Replaces the panel text overrides only.
+pub async fn set_ui_strings(engine: &Engine, strings: majan_core::ui_text::Strings, by: i64) -> laravel::Result<Settings> {
+    let strings = majan_core::ui_text::tidy(strings);
+    majan_core::ui_text::check(&strings).map_err(error::core)?;
+    modify(engine, by, |s| s.ui_strings = if strings.is_empty() { None } else { Some(strings) }).await
 }
 
 fn env_num<T: std::str::FromStr>(key: &str) -> Option<T> {

@@ -13,10 +13,11 @@ import { api, ApiError } from '@/lib/api'
 import { SERVER_INFO_KEY } from '@/lib/server-info'
 import { useIsSuperAdmin } from '@/providers/auth'
 
+import { UiTextsSection } from './ui-texts'
 import { BackupsSection, FilesSection, GeneralSection, MailSection, SecuritySection, SystemSection } from './sections'
 import { flatten, type SettingsData, type Values } from './types'
 
-const TABS = ['general', 'security', 'files', 'backups', 'mail', 'system'] as const
+const TABS = ['general', 'security', 'files', 'backups', 'mail', 'texts', 'system'] as const
 type Tab = (typeof TABS)[number]
 
 export function SettingsPage() {
@@ -85,9 +86,10 @@ function SettingsForm({ data }: { data: SettingsData }) {
         {tab === 'files' && <FilesSection {...props} />}
         {tab === 'backups' && <BackupsSection {...props} />}
         {tab === 'mail' && <MailSection {...props} />}
+        {tab === 'texts' && <UiTextsSection />}
         {tab === 'system' && <SystemSection {...props} />}
       </div>
-      {tab !== 'system' && (
+      {tab !== 'system' && tab !== 'texts' && (
         <div className="sticky bottom-0 mt-6 flex items-center gap-2 border-t bg-background/95 py-3 backdrop-blur">
           <Button disabled={!dirty || save.isPending || !draft.project_name.trim()} onClick={() => save.mutate()}>{save.isPending ? t('settings.saving') : t('settings.save')}</Button>
           {dirty && <Button variant="ghost" onClick={() => setDraft(current)}>{t('settings.discard')}</Button>}

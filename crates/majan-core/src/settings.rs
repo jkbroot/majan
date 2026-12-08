@@ -119,6 +119,9 @@ pub struct Settings {
     /// Folders of the content sidebar (`majan_core::nav`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub content_folders: Option<Vec<crate::nav::Folder>>,
+    /// Panel text overrides per language (`majan_core::ui_text`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui_strings: Option<crate::ui_text::Strings>,
 }
 
 /// What `/assets/{id}` may produce. The panel's own thumbnail sizes are
@@ -509,6 +512,9 @@ pub fn is_rtl(code: &str) -> bool {
 pub fn check(p: &InstallProfile, s: &Settings, catalog: &Catalog) -> CoreResult<()> {
     if let Some(f) = &s.content_folders {
         crate::nav::check(f)?;
+    }
+    if let Some(u) = &s.ui_strings {
+        crate::ui_text::check(u)?;
     }
     if let Some(name) = &s.project_name {
         let n = name.trim().chars().count();
