@@ -1,7 +1,7 @@
 import '@xyflow/react/dist/style.css'
 
 import {
-  Background, BackgroundVariant, type Connection, Controls, type Edge, Handle, MarkerType, MiniMap,
+  Background, BackgroundVariant, type Connection, Controls, type Edge, type FinalConnectionState, Handle, MarkerType, MiniMap,
   type Node, type NodeProps, Panel, Position, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow,
 } from '@xyflow/react'
 import { AlertTriangle, LayoutGrid, PanelLeftClose, Redo2, Search, Undo2, Zap } from 'lucide-react'
@@ -12,6 +12,8 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/cn'
 
 import { layout, targets, TRIGGER_ID } from './layout'
+import { useBranchPrompt } from './branch-dialog'
+import { StepPicker } from './step-picker'
 import { type Flow, type FlowNode, OP_GROUPS, type OpType, OPS } from './types'
 
 export const DRAG_MIME = 'application/x-majan-op'
@@ -225,11 +227,13 @@ interface CanvasProps {
   flowIds: string[]
   selected: string | null
   stepStatus: Record<string, string>
+  /** Centers the view on a step; `n` changes on every request. */
+  focus?: { id: string; n: number } | null
   canUndo: boolean
   canRedo: boolean
   onChange: (f: Flow) => void
   onSelect: (id: string | null) => void
-  onAdd: (op: OpType, at?: Pos) => void
+  onAdd: (op: OpType, at?: Pos, from?: { source: string; handle: string | null }) => void
   onDelete: (id: string) => void
   onUndo: () => void
   onRedo: () => void
@@ -294,13 +298,44 @@ function Canvas(p: CanvasProps) {
     p.onChange(withPositions(flow, positions))
   }
 
-  const onConnect = (c: Connection) => {
+  const [branchDialog, askBranch] = useBranchPrompt()
+  // A switch's "+" output names its branch first; null means cancelled.
+  const resolveHandle = async (source: string, handle: string | null) => {
+    if (handle !== 'branch:+') return handle
+    const value = await askBranch(Object.keys(flow.nodes[source]?.next?.branches ?? {}))
+    return value ? `branch:${value}` : null
+  }
+
+  const onConnect = async (c: Connection) => {
     if (!c.source || !c.target) return
-    p.onChange(link(flow, c.source, c.sourceHandle ?? null, c.target, () => prompt(t('flows.branch_value'))))
+    const handle = await resolveHandle(c.source, c.sourceHandle ?? null)
+    if (c.sourceHandle === 'branch:+' && !handle) return
+    p.onChange(link(flow, c.source, handle, c.target, () => null))
   }
 
   const isValidConnection = (c: Connection | Edge) =>
     !!c.target && c.target !== TRIGGER_ID && c.source !== c.target && (c.source === TRIGGER_ID || !wouldCycle(flow, c.source, c.target))
+
+  // A link dropped on empty canvas opens the step chooser there; the new step is linked from that output.
+  const [pending, setPending] = useState<{ screen: Pos; at: Pos; source: string; handle: string | null } | null>(null)
+  const onConnectEnd = (e: MouseEvent | TouchEvent, s: FinalConnectionState) => {
+    if (s.isValid || s.toNode || !s.fromNode || s.fromHandle?.type !== 'source') return
+    if (!(e.target instanceof Element) || !e.target.classList.contains('react-flow__pane')) return
+    const pt = 'changedTouches' in e ? e.changedTouches[0] : e
+    if (!pt) return
+    setPending({
+      screen: { x: pt.clientX, y: pt.clientY },
+      at: rf.screenToFlowPosition({ x: pt.clientX - 120, y: pt.clientY }),
+      source: s.fromNode.id,
+      handle: s.fromHandle.id ?? null,
+    })
+  }
+
+  useEffect(() => {
+    if (!p.focus) return
+    const n = rf.getNode(p.focus.id)
+    if (n) void rf.fitView({ nodes: [n], maxZoom: 1, duration: 300, padding: 1.5 })
+  }, [p.focus, rf])
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault()
@@ -317,6 +352,7 @@ function Canvas(p: CanvasProps) {
       onNodesChange={onNodesChange}
       onNodeDragStop={commitPositions}
       onConnect={onConnect}
+      onConnectEnd={onConnectEnd}
       isValidConnection={isValidConnection}
       onEdgesDelete={(es) => {
         let f = flow
@@ -357,6 +393,19 @@ function Canvas(p: CanvasProps) {
           <LayoutGrid />
         </Button>
       </Panel>
+      {pending && (
+        <StepPicker
+          at={pending.screen}
+          onClose={() => setPending(null)}
+          onPick={async (op) => {
+            setPending(null)
+            const handle = await resolveHandle(pending.source, pending.handle)
+            if (pending.handle === 'branch:+' && !handle) return
+            p.onAdd(op, pending.at, { source: pending.source, handle })
+          }}
+        />
+      )}
+      {branchDialog}
     </ReactFlow>
   )
 }

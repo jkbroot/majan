@@ -4,13 +4,15 @@ import { type ReactNode, useEffect, useRef } from 'react'
 import { Button } from './button'
 
 /** Accessible modal built on the native <dialog> element (focus trap and Esc for free). */
-export function Dialog({ open, onClose, title, children, footer, wide }: {
+export function Dialog({ open, onClose, title, children, footer, wide, small }: {
   open: boolean
   onClose: () => void
   title: ReactNode
   children: ReactNode
   footer?: ReactNode
   wide?: boolean
+  /** A short prompt with one or two fields. */
+  small?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const body = useRef<HTMLDivElement>(null)
@@ -30,7 +32,7 @@ export function Dialog({ open, onClose, title, children, footer, wide }: {
     <dialog
       ref={ref}
       onClose={onClose}
-      className={`m-auto ${wide ? 'w-[min(1000px,calc(100vw-2rem))]' : 'w-[min(640px,calc(100vw-2rem))]'} rounded-xl border bg-card p-0 text-card-foreground shadow-2xl backdrop:bg-black/40 backdrop:backdrop-blur-sm`}
+      className={`m-auto ${wide ? 'w-[min(1000px,calc(100vw-2rem))]' : small ? 'w-[min(420px,calc(100vw-2rem))]' : 'w-[min(640px,calc(100vw-2rem))]'} rounded-xl border bg-card p-0 text-card-foreground shadow-2xl backdrop:bg-black/40 backdrop:backdrop-blur-sm`}
     >
       <div className="flex items-center justify-between border-b px-5 py-3.5">
         <h2 className="text-sm font-semibold">{title}</h2>

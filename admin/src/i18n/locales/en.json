@@ -563,7 +563,7 @@
       "script": "Compute a result with JavaScript in a sandbox.",
       "plugin": "Run an operation of an installed plugin in the sandbox."
     },
-    "template_hint": "Any text can use templates: {{ $trigger.payload.total }}, {{ $trigger.key }}, {{ $vars.name }}, {{ $last }} or {{ step_id.field }}.",
+    "template_hint": "Any text can use templates, for example:",
     "f": {
       "filter": "Filter",
       "filter_hint": "Evaluated on the run data, e.g. {\"$trigger\": {\"payload\": {\"total\": {\"_gt\": 1000}}}}",
@@ -662,7 +662,7 @@
     "waiting_approval": "Waiting for approval.",
     "waiting_until": "Resumes at {{at}}.",
     "trigger_data": "Trigger data",
-    "palette_hint": "Drag a step onto the canvas, or click to add it after the selected step. Drag from a step's bottom dots to connect.",
+    "palette_hint": "Drag a step onto the canvas, or click to add it after the selected step. Drag from an output to a step to link it, or to empty space to add a new step.",
     "undo": "Undo",
     "redo": "Redo",
     "auto_layout": "Auto layout",
@@ -687,7 +687,13 @@
     "show_palette": "Show steps",
     "issue_plugin": "Choose a plugin and an operation",
     "signing_secret": "Signing secret",
-    "signing_secret_hint": "Requests marked as signed carry X-Majan-Signature made with this secret."
+    "signing_secret_hint": "Requests marked as signed carry X-Majan-Signature made with this secret.",
+    "no_step_match": "No step matches",
+    "branch_reserved": "* is reserved for the \"otherwise\" branch",
+    "branch_taken": "A branch with this value exists",
+    "runs_shown": "Latest {{count}}",
+    "output": "Output",
+    "run_details": "Full details"
   },
   "endpoints": {
     "title": "Custom APIs",

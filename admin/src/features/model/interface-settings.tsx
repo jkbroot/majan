@@ -2,6 +2,7 @@
 // is built from the catalog's option specs, so a new option in
 // `interfaces.json` only needs its labels.
 import { Plus, Puzzle, Trash2 } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -268,22 +269,31 @@ export function ChoicesEditor({ field, onChange }: { field: Field; onChange: (f:
     if (!text) delete cur[l]
     write(choices, { ...labels, [k]: cur })
   }
+  // A row added with the button takes the focus, ready for its value.
+  const rows = useRef<HTMLDivElement>(null)
+  const added = useRef(false)
+  useEffect(() => {
+    if (!added.current) return
+    added.current = false
+    const last = [...(rows.current?.querySelectorAll<HTMLElement>('[data-choice-row]') ?? [])].pop()
+    last?.querySelector('input')?.focus()
+  }, [choices.length])
   return (
     <FormRow label={t('field.choices')} hint={field.type === 'json' ? t('iface.ui.choices_list_hint') : t('iface.ui.choices_hint')}>
-      <div className="overflow-hidden rounded-lg border">
+      <div ref={rows} className="overflow-hidden rounded-lg border">
         <div className="grid grid-cols-[1fr_1fr_1fr_2rem] gap-2 border-b bg-muted/50 px-2 py-1.5 text-xs font-medium text-muted-foreground">
           <span>{t('iface.ui.value')}</span><span>العربية</span><span>English</span><span />
         </div>
         {choices.map((c, i) => (
-          <div key={i} className="grid grid-cols-[1fr_1fr_1fr_2rem] items-center gap-2 border-b px-2 py-1.5 last:border-b-0">
-            <Input dir="ltr" className="h-8 font-mono text-[13px]" type={numeric ? 'number' : 'text'} value={String(c)} onChange={(e) => setValue(i, e.target.value)} />
-            <Input dir="rtl" className="h-8" value={labels[String(c)]?.ar ?? ''} onChange={(e) => setLabel(i, 'ar', e.target.value)} />
-            <Input dir="ltr" className="h-8" value={labels[String(c)]?.en ?? ''} onChange={(e) => setLabel(i, 'en', e.target.value)} />
+          <div key={i} data-choice-row className="grid grid-cols-[1fr_1fr_1fr_2rem] items-center gap-2 border-b px-2 py-1.5 last:border-b-0">
+            <Input dir="ltr" className="h-8 font-mono text-[13px]" aria-label={t('iface.ui.value')} type={numeric ? 'number' : 'text'} value={String(c)} onChange={(e) => setValue(i, e.target.value)} />
+            <Input dir="rtl" className="h-8" aria-label="العربية" value={labels[String(c)]?.ar ?? ''} onChange={(e) => setLabel(i, 'ar', e.target.value)} />
+            <Input dir="ltr" className="h-8" aria-label="English" value={labels[String(c)]?.en ?? ''} onChange={(e) => setLabel(i, 'en', e.target.value)} />
             <Button type="button" variant="ghost" size="icon" className="size-8 text-danger" aria-label={t('iface.ui.remove')}
               onClick={() => write(choices.filter((_, j) => j !== i), labels)}><Trash2 /></Button>
           </div>
         ))}
-        <button type="button" onClick={() => write([...choices, numeric ? choices.length + 1 : ''], labels)}
+        <button type="button" onClick={() => { added.current = true; write([...choices, numeric ? choices.length + 1 : ''], labels) }}
           className="flex w-full cursor-pointer items-center justify-center gap-1.5 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
           <Plus className="size-4" />{t('iface.ui.add_choice')}
         </button>

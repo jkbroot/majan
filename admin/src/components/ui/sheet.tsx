@@ -8,7 +8,7 @@ import { Button } from './button'
  * `docked` renders it inside the layout instead, without covering the page
  * (an inspector next to a canvas).
  */
-export function Sheet({ open, onClose, title, description, children, footer, docked }: {
+export function Sheet({ open, onClose, title, description, children, footer, docked, narrow }: {
   open: boolean
   onClose: () => void
   title: ReactNode
@@ -16,11 +16,13 @@ export function Sheet({ open, onClose, title, description, children, footer, doc
   children: ReactNode
   footer?: ReactNode
   docked?: boolean
+  /** Docked only: a slimmer panel (a log beside a canvas). */
+  narrow?: boolean
 }) {
   if (docked) {
     if (!open) return null
     return (
-      <aside className="flex h-full w-[min(440px,100%)] shrink-0 flex-col border-s bg-card text-card-foreground" aria-label={typeof title === 'string' ? title : undefined}>
+      <aside className={`flex h-full ${narrow ? 'w-[min(340px,100%)]' : 'w-[min(440px,100%)]'} shrink-0 flex-col border-s bg-card text-card-foreground`} aria-label={typeof title === 'string' ? title : undefined}>
         <SheetBody onClose={onClose} title={title} description={description} footer={footer} compact>{children}</SheetBody>
       </aside>
     )

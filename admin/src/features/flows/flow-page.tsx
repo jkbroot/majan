@@ -1,26 +1,26 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { FlaskConical, Play, Plus, Save } from 'lucide-react'
+import { FlaskConical, History, Play, Plus, Save } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useParams } from 'react-router'
 
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { Dialog } from '@/components/ui/dialog'
 import { FormRow } from '@/components/ui/input'
-import { Badge, EmptyState, ErrorNote, Skeleton } from '@/components/ui/misc'
+import { ErrorNote, Skeleton } from '@/components/ui/misc'
 import { Switch } from '@/components/ui/switch'
 import { api, ApiError } from '@/lib/api'
-import { cn } from '@/lib/cn'
+import { useMedia } from '@/lib/use-media'
 
 import { useAccess } from '../access/use-access'
-import { FlowCanvas, Palette, positionsOf, withPositions } from './flow-canvas'
+import { FlowCanvas, link, Palette, positionsOf, withPositions } from './flow-canvas'
 import { JsonField } from './json-field'
 import { nextId, TRIGGER_ID } from './layout'
 import { NodeSheet } from './node-sheet'
-import { RunSheet, STATUS_TONE } from './run-sheet'
+import { RunLog } from './run-log'
+import { RunSheet, useRun } from './run-sheet'
 import { TriggerSheet } from './trigger-sheet'
-import { type Flow, type FlowNode, type OpType, OPS, type RunDetail, type RunSummary } from './types'
+import { type Flow, type FlowNode, type OpType, OPS, type RunSummary } from './types'
 
 const HISTORY_LIMIT = 100
 
@@ -57,7 +57,12 @@ export function FlowPage() {
   const { key = '' } = useParams()
   const { t } = useTranslation()
   const qc = useQueryClient()
-  const [tab, setTab] = useState<'editor' | 'runs'>('editor')
+  const [showRuns, setShowRuns] = useState(() => localStorage.getItem('majan.flows.runs') === '1')
+  useEffect(() => localStorage.setItem('majan.flows.runs', showRuns ? '1' : '0'), [showRuns])
+  const [openRun, setOpenRun] = useState<number | null>(null)
+  // Below 1536 px the palette steps aside while an inspector or the run log is open (see paletteShown).
+  const roomy = useMedia('(min-width: 1536px)')
+  const [focus, setFocus] = useState<{ id: string; n: number } | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [run, setRun] = useState<number | null>(null)
   const [testing, setTesting] = useState(false)
@@ -78,14 +83,9 @@ export function FlowPage() {
     queryFn: () => api.get<{ data: RunSummary[] }>(`/admin/flows/${key}/runs`).then((r) => r.data),
     refetchInterval: 4000,
   })
-  // Step statuses of the latest run, painted on the canvas.
-  const latest = runs.data?.[0]?.id
-  const lastRun = useQuery({
-    queryKey: ['run', latest],
-    queryFn: () => api.get<{ data: RunDetail }>(`/admin/flows/runs/${latest}`).then((r) => r.data),
-    enabled: !!latest,
-  })
-  const stepStatus = Object.fromEntries((lastRun.data?.steps ?? []).map((s) => [s.node, s.status]))
+  // Step statuses of the open run (else the latest), painted on the canvas.
+  const shown = useRun(openRun ?? runs.data?.[0]?.id ?? null)
+  const stepStatus = Object.fromEntries((shown.data?.steps ?? []).map((s) => [s.node, s.status]))
 
   const loadedOnce = useRef(false)
   useEffect(() => {
@@ -107,7 +107,9 @@ export function FlowPage() {
     mutationFn: (body: unknown) => api.post<{ data: { run: number } }>(`/admin/flows/${key}/run`, body),
     onSuccess: (r) => {
       setTesting(false)
-      setRun(r.data.run)
+      setShowRuns(true)
+      setSelected(null)
+      setOpenRun(r.data.run)
       void qc.invalidateQueries({ queryKey: ['runs', key] })
     },
   })
@@ -138,7 +140,7 @@ export function FlowPage() {
 
   if (loaded.isLoading || !draft) return <div className="p-6"><Skeleton className="h-96" /></div>
 
-  const addStep = (op: OpType, at?: { x: number; y: number }) => {
+  const addStep = (op: OpType, at?: { x: number; y: number }, from?: { source: string; handle: string | null }) => {
     const id = nextId(draft, op)
     const node = { op, ...structuredClone(OPS[op].defaults), next: {} } as FlowNode
     const nodes = { ...draft.nodes, [id]: node }
@@ -150,7 +152,9 @@ export function FlowPage() {
       nodes[selected] = { ...nodes[selected], next: { ...nodes[selected].next, success: id } }
     }
     const first = Object.keys(draft.nodes).length === 0
-    history.set(withPositions({ ...draft, nodes, start: first ? id : draft.start }, positions))
+    let next: Flow = withPositions({ ...draft, nodes, start: first ? id : draft.start }, positions)
+    if (from) next = link(next, from.source, from.handle, id, () => null)
+    history.set(next)
     setSelected(id)
   }
   const deleteStep = (id: string) => {
@@ -170,7 +174,8 @@ export function FlowPage() {
   }
 
   const error = save.error ?? trigger.error
-  const inspecting = tab === 'editor' && !!selected
+  const inspecting = !!selected
+  const paletteShown = palette && (roomy || (!inspecting && !showRuns))
 
   return (
     <div className="flex h-full flex-col">
@@ -182,21 +187,23 @@ export function FlowPage() {
             {dirty && <span className="ms-2 font-sans text-warning">● {t('flows.unsaved')}</span>}
           </p>
         </div>
-        <div role="tablist" className="flex rounded-lg bg-muted p-0.5 text-sm">
-          {(['editor', 'runs'] as const).map((v) => (
-            <button
-              key={v}
-              type="button"
-              role="tab"
-              aria-selected={tab === v}
-              onClick={() => setTab(v)}
-              className={cn('rounded-md px-3 py-1 transition-colors', tab === v ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground')}
-            >
-              {v === 'editor' ? t('flows.editor') : `${t('flows.runs')}${runs.data?.length ? ` · ${runs.data.length}` : ''}`}
-            </button>
-          ))}
-        </div>
         <div className="ms-auto flex items-center gap-2">
+          <Button
+            variant={showRuns && !selected ? 'secondary' : 'ghost'}
+            size="sm"
+            aria-pressed={showRuns}
+            onClick={() => {
+              if (showRuns && !selected) setShowRuns(false)
+              else {
+                setShowRuns(true)
+                setSelected(null)
+              }
+            }}
+          >
+            <History />{t('flows.runs')}
+            {!!runs.data?.length && <span className="rounded-full bg-muted px-1.5 text-[11px] tabular-nums text-muted-foreground">{runs.data.length}</span>}
+          </Button>
+          <span className="h-5 w-px bg-border" aria-hidden />
           <Switch checked={draft.active} onChange={(v) => history.set({ ...draft, active: v })} label={t('flows.active')} />
           <Button variant="outline" size="sm" disabled={dirty || trigger.isPending} title={dirty ? t('flows.save_first') : undefined}
             onClick={() => { setTestInput(sampleTrigger(draft)); setTesting(true) }}>
@@ -210,13 +217,18 @@ export function FlowPage() {
       </div>
       {error && <div className="border-b px-4 py-2"><ErrorNote>{error instanceof ApiError ? error.message : String(error)}</ErrorNote></div>}
 
-      {tab === 'editor' ? (
-        <div className="flex min-h-0 flex-1">
-          {palette ? (
+      <div className="flex min-h-0 flex-1">
+          {paletteShown ? (
             <Palette onAdd={(op) => addStep(op)} onCollapse={() => setPalette(false)} />
           ) : (
             <div className="flex shrink-0 flex-col items-center border-e bg-sidebar p-1.5">
-              <Button variant="ghost" size="icon" onClick={() => setPalette(true)} aria-label={t('flows.show_palette')} title={t('flows.show_palette')}>
+              <Button variant="ghost" size="icon" onClick={() => {
+                setPalette(true)
+                if (!roomy) {
+                  setSelected(null)
+                  setShowRuns(false)
+                }
+              }} aria-label={t('flows.show_palette')} title={t('flows.show_palette')}>
                 <Plus />
               </Button>
             </div>
@@ -227,6 +239,7 @@ export function FlowPage() {
               flowIds={list.data ?? []}
               selected={selected}
               stepStatus={stepStatus}
+              focus={focus}
               canUndo={history.canUndo}
               canRedo={history.canRedo}
               onChange={history.set}
@@ -265,31 +278,18 @@ export function FlowPage() {
               onClose={() => setSelected(null)}
             />
           )}
+          {!inspecting && showRuns && (
+            <RunLog
+              runs={runs.data ?? []}
+              loading={runs.isLoading}
+              open={openRun}
+              onOpen={setOpenRun}
+              onDetails={setRun}
+              onStep={(id) => setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))}
+              onClose={() => setShowRuns(false)}
+            />
+          )}
         </div>
-      ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 md:p-6">
-          <Card className="mx-auto max-w-5xl overflow-hidden">
-            {!runs.data?.length ? (
-              <div className="p-6"><EmptyState icon={Play} title={t('flows.no_runs')} /></div>
-            ) : (
-              <ul className="divide-y">
-                {runs.data.map((r) => (
-                  <li key={r.id}>
-                    <button type="button" onClick={() => setRun(r.id)} className="flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-start hover:bg-muted/40">
-                      <span className="font-mono text-sm tabular-nums text-muted-foreground">#{r.id}</span>
-                      <Badge tone={STATUS_TONE[r.status]}>{t(`flows.status.${r.status}`)}</Badge>
-                      {r.waiting_for && <Badge tone="warning">{t(`flows.waiting.${r.waiting_for}`)}</Badge>}
-                      <span className="truncate text-xs text-danger">{r.error}</span>
-                      <span className="ms-auto text-xs text-muted-foreground">{t('flows.steps_count', { count: r.step_count })} · v{r.flow_version}</span>
-                      <span className="text-xs text-muted-foreground">{new Date(r.created_at).toLocaleString()}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Card>
-        </div>
-      )}
 
       <Dialog
         open={testing}

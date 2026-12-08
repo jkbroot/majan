@@ -16,6 +16,7 @@ import { useCollection } from '@/lib/schema'
 import { cn } from '@/lib/cn'
 import { useContentLocale, useContentLocales, useServerInfo } from '@/lib/server-info'
 import type { Field, Row } from '@/lib/types'
+import { useMedia } from '@/lib/use-media'
 
 import { CommentsSheet, useComments } from './comments'
 import { ItemFlowsSheet, useItemFlows } from './item-flows'
@@ -360,14 +361,4 @@ const PANELS = ['comments', 'history', 'share', 'flows'] as const
 type Panel = (typeof PANELS)[number]
 
 /** True on screens wide enough to dock the side panel next to the form. */
-function useWide() {
-  const query = '(min-width: 1280px)'
-  const [wide, setWide] = useState(() => matchMedia(query).matches)
-  useEffect(() => {
-    const mq = matchMedia(query)
-    const on = () => setWide(mq.matches)
-    mq.addEventListener('change', on)
-    return () => mq.removeEventListener('change', on)
-  }, [])
-  return wide
-}
+const useWide = () => useMedia('(min-width: 1280px)')

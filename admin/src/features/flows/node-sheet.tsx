@@ -10,10 +10,13 @@ import { useAccess } from '@/features/access/use-access'
 import { localized, usePlugins } from '@/features/plugins/use-plugins'
 import { collectionLabel, useCollections } from '@/lib/schema'
 
+import { useBranchPrompt } from './branch-dialog'
 import { JsonField } from './json-field'
 import { type Flow, type FlowNode, OPS } from './types'
 
 /** Edits one step: its parameters, where it goes next, and its retry policy. */
+const TEMPLATE_SAMPLES = ['{{ $trigger.payload.total }}', '{{ $trigger.key }}', '{{ $vars.name }}', '{{ $last }}', '{{ step_id.field }}']
+
 export function NodeSheet({ flow, id, flows, onChange, onDelete, onClose, docked }: {
   flow: Flow
   id: string | null
@@ -27,6 +30,7 @@ export function NodeSheet({ flow, id, flows, onChange, onDelete, onClose, docked
   const { data: collections = [] } = useCollections()
   const { data: access } = useAccess()
   const { data: plugins = [] } = usePlugins()
+  const [branchDialog, askBranch] = useBranchPrompt()
   const node = id ? flow.nodes[id] : null
   if (!id || !node) return <Sheet open={false} onClose={onClose} title=""><div /></Sheet>
   const meta = OPS[node.op]
@@ -85,7 +89,14 @@ export function NodeSheet({ flow, id, flows, onChange, onDelete, onClose, docked
       }
     >
       <div className="space-y-5">
-        {node.op !== 'script' && <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">{t('flows.template_hint')}</p>}
+        {node.op !== 'script' && (
+          <div className="space-y-1.5 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
+            <p>{t('flows.template_hint')}</p>
+            <div dir="ltr" className="flex flex-wrap gap-1">
+              {TEMPLATE_SAMPLES.map((x) => <code key={x} className="rounded bg-background px-1.5 py-0.5 font-mono text-[11px] text-foreground">{x}</code>)}
+            </div>
+          </div>
+        )}
 
         {node.op === 'condition' && json('filter', t('flows.f.filter'), t('flows.f.filter_hint'), 7)}
         {node.op === 'switch' && text('value', t('flows.f.value'))}
@@ -245,10 +256,11 @@ export function NodeSheet({ flow, id, flows, onChange, onDelete, onClose, docked
                   <Button variant="ghost" size="icon" aria-label="remove" onClick={() => { const b = { ...node.next?.branches }; delete b[k]; setNext({ branches: b }) }}><X /></Button>
                 </div>
               ))}
-              <Button variant="outline" size="sm" onClick={() => {
-                const k = prompt(t('flows.branch_value'))
+              <Button variant="outline" size="sm" onClick={async () => {
+                const k = await askBranch(Object.keys(node.next?.branches ?? {}))
                 if (k) setNext({ branches: { ...node.next?.branches, [k]: others[0] ?? '' } })
               }}><Plus />{t('flows.add_branch')}</Button>
+              {branchDialog}
               <FormRow label={t('flows.otherwise')}>{nodeSelect(node.next?.default, (v) => setNext({ default: v }))}</FormRow>
             </>
           ) : (

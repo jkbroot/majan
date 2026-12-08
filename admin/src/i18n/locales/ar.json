@@ -563,7 +563,7 @@
       "script": "احسب نتيجة بكود JavaScript في بيئة معزولة.",
       "plugin": "تشغيل عملية من إضافة مثبّتة داخل بيئة معزولة."
     },
-    "template_hint": "أي نص يقبل القوالب: {{ $trigger.payload.total }} و {{ $trigger.key }} و {{ $vars.name }} و {{ $last }} و {{ step_id.field }}.",
+    "template_hint": "أي نص يقبل القوالب، مثل:",
     "f": {
       "filter": "الفلتر",
       "filter_hint": "يُقيَّم على بيانات التشغيل، مثل {\"$trigger\": {\"payload\": {\"total\": {\"_gt\": 1000}}}}",
@@ -662,7 +662,7 @@
     "waiting_approval": "بانتظار الموافقة.",
     "waiting_until": "يستأنف في {{at}}.",
     "trigger_data": "بيانات المُشغّل",
-    "palette_hint": "اسحب خطوة إلى اللوحة، أو اضغط لإضافتها بعد الخطوة المحددة. اسحب من النقاط أسفل الخطوة للربط.",
+    "palette_hint": "اسحب خطوة إلى اللوحة، أو اضغط لإضافتها بعد الخطوة المحددة. اسحب من نقطة خروج إلى خطوة للربط، أو إلى مكان فارغ لإضافة خطوة جديدة.",
     "undo": "تراجع",
     "redo": "إعادة",
     "auto_layout": "ترتيب تلقائي",
@@ -687,7 +687,13 @@
     "show_palette": "إظهار قائمة الخطوات",
     "issue_plugin": "اختر إضافة وعملية",
     "signing_secret": "سر التوقيع",
-    "signing_secret_hint": "الطلبات الموقّعة تحمل X-Majan-Signature المحسوب بهذا السر."
+    "signing_secret_hint": "الطلبات الموقّعة تحمل X-Majan-Signature المحسوب بهذا السر.",
+    "no_step_match": "لا توجد خطوة بهذا الاسم",
+    "branch_reserved": "الرمز * محجوز لفرع «وإلا»",
+    "branch_taken": "يوجد فرع بهذه القيمة",
+    "runs_shown": "آخر {{count}} تشغيل",
+    "output": "المخرجات",
+    "run_details": "التفاصيل كاملة"
   },
   "endpoints": {
     "title": "واجهات مخصّصة",
