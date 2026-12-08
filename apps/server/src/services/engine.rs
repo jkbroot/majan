@@ -323,6 +323,19 @@ impl Engine {
         Ok(row.map(|j| j.0).unwrap_or_else(|| serde_json::json!({ "widgets": [] })))
     }
 
+    /// Every stored dashboard, by key.
+    pub async fn dashboards(&self) -> PortResult<Vec<(String, Value)>> {
+        let rows: Vec<(String, sqlx::types::Json<Value>)> =
+            sqlx::query_as("SELECT key, definition FROM majan_dashboards ORDER BY key").fetch_all(&self.pool).await?;
+        Ok(rows.into_iter().map(|(k, d)| (k, d.0)).collect())
+    }
+
+    /// Deletes a dashboard; false when there was none.
+    pub async fn delete_dashboard(&self, key: &str) -> PortResult<bool> {
+        let done = sqlx::query("DELETE FROM majan_dashboards WHERE key = $1").bind(key).execute(&self.pool).await?;
+        Ok(done.rows_affected() > 0)
+    }
+
     pub async fn save_dashboard(&self, key: &str, def: &Value) -> PortResult<()> {
         sqlx::query(
             "INSERT INTO majan_dashboards (key, definition, created_at, updated_at) VALUES ($1, $2, now(), now())

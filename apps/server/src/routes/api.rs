@@ -160,8 +160,10 @@ pub fn routes(route: &mut Router) {
         route.delete("/admin/users/{kind}/{id}", users::destroy);
         route.get("/admin/users/app/{id}/export", users::export);
         route.post("/admin/users/app/{id}/forget", users::forget);
+        route.get("/admin/dashboards", insights::index);
         route.get("/admin/dashboards/{key}", insights::show);
         route.put("/admin/dashboards/{key}", insights::save);
+        route.delete("/admin/dashboards/{key}", insights::destroy);
         route.get("/admin/items/{collection}/export", transfer::export);
         route.get("/admin/items/{collection}/translations", translations::summary);
         route.get("/admin/items/{collection}/translations/export", translations::export);

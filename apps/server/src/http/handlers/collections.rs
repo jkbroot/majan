@@ -88,7 +88,7 @@ pub async fn interfaces(_: Authenticated<Admin>) -> Json<Value> {
 /// Names of the collections a panel account may see the definition of:
 /// `None` (all) for platform admins, else the ones its policies let it read,
 /// so staff accounts never learn the rest of the model.
-async fn visible_to(engine: &Engine, admin: &Admin, request: &Request) -> laravel::Result<Option<Vec<String>>> {
+pub(crate) async fn visible_to(engine: &Engine, admin: &Admin, request: &Request) -> laravel::Result<Option<Vec<String>>> {
     if require_platform(admin).is_ok() {
         return Ok(None);
     }

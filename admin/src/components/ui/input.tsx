@@ -1,4 +1,4 @@
-import { forwardRef, type InputHTMLAttributes, type LabelHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { forwardRef, useId, type InputHTMLAttributes, type LabelHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 
 import { cn } from '@/lib/cn'
 
@@ -41,9 +41,10 @@ export function FormRow({ label, hint, error, children, className }: {
   children: ReactNode
   className?: string
 }) {
+  const id = useId()
   return (
-    <div className={cn('space-y-1.5', className)}>
-      {label && <div className="text-sm font-medium">{label}</div>}
+    <div className={cn('space-y-1.5', className)} role={label ? 'group' : undefined} aria-labelledby={label ? id : undefined}>
+      {label && <div id={id} className="text-sm font-medium">{label}</div>}
       {children}
       {error ? <p className="text-xs text-danger">{error}</p> : hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
     </div>
