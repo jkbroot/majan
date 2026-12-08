@@ -193,8 +193,10 @@ export function FlowPage() {
             size="sm"
             aria-pressed={showRuns}
             onClick={() => {
-              if (showRuns && !selected) setShowRuns(false)
-              else {
+              if (showRuns && !selected) {
+                setShowRuns(false)
+                setOpenRun(null)
+              } else {
                 setShowRuns(true)
                 setSelected(null)
               }
@@ -227,6 +229,7 @@ export function FlowPage() {
                 if (!roomy) {
                   setSelected(null)
                   setShowRuns(false)
+                  setOpenRun(null)
                 }
               }} aria-label={t('flows.show_palette')} title={t('flows.show_palette')}>
                 <Plus />
@@ -286,7 +289,10 @@ export function FlowPage() {
               onOpen={setOpenRun}
               onDetails={setRun}
               onStep={(id) => setFocus((f) => ({ id, n: (f?.n ?? 0) + 1 }))}
-              onClose={() => setShowRuns(false)}
+              onClose={() => {
+                setShowRuns(false)
+                setOpenRun(null)
+              }}
             />
           )}
         </div>

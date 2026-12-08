@@ -1,4 +1,5 @@
 import { type FormEvent, type ReactNode, useCallback, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -52,5 +53,6 @@ export function useBranchPrompt(): [ReactNode, (taken: string[]) => Promise<stri
       </form>
     </Dialog>
   )
-  return [node, ask]
+  // Portaled so it takes the page direction, not the canvas's forced LTR.
+  return [state ? createPortal(node, document.body) : null, ask]
 }

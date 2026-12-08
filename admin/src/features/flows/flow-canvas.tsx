@@ -320,9 +320,9 @@ function Canvas(p: CanvasProps) {
   const [pending, setPending] = useState<{ screen: Pos; at: Pos; source: string; handle: string | null } | null>(null)
   const onConnectEnd = (e: MouseEvent | TouchEvent, s: FinalConnectionState) => {
     if (s.isValid || s.toNode || !s.fromNode || s.fromHandle?.type !== 'source') return
-    if (!(e.target instanceof Element) || !e.target.classList.contains('react-flow__pane')) return
+    // On touch the event target is where the touch began, so look up what lies under the release point.
     const pt = 'changedTouches' in e ? e.changedTouches[0] : e
-    if (!pt) return
+    if (!pt || !document.elementFromPoint(pt.clientX, pt.clientY)?.classList.contains('react-flow__pane')) return
     setPending({
       screen: { x: pt.clientX, y: pt.clientY },
       at: rf.screenToFlowPosition({ x: pt.clientX - 120, y: pt.clientY }),
