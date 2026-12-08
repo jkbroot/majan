@@ -101,7 +101,7 @@ export function TemplatesPage() {
             <Card key={x.id} className="flex flex-col gap-3 p-5">
               <div>
                 <p className="font-semibold">{localized(x.name, lang, x.id)}</p>
-                <p className="font-mono text-xs text-muted-foreground" dir="ltr">{x.id} · v{x.version}</p>
+                <p className="text-flow font-mono text-xs text-muted-foreground" dir="ltr">{x.id} · v{x.version}</p>
               </div>
               <p className="text-sm text-muted-foreground">{localized(x.description, lang)}</p>
               <div className="flex flex-wrap gap-1.5">

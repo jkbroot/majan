@@ -27,7 +27,7 @@
         {"name": "description", "type": "text", "nullable": true, "translations": {"required": []}, "meta": {"interface": "textarea", "labels": {"ar": "الوصف", "en": "Description"}, "sort": 2}},
         {"name": "price", "type": "decimal", "rules": {"min": 0}, "meta": {"interface": "input", "labels": {"ar": "السعر", "en": "Price"}, "sort": 3}},
         {"name": "stock", "type": "integer", "default": 0, "rules": {"min": 0}, "meta": {"interface": "input", "labels": {"ar": "المخزون", "en": "Stock"}, "sort": 4}},
-        {"name": "status", "type": "string", "default": "draft", "rules": {"choices": ["draft", "published", "archived"]}, "meta": {"interface": "select", "labels": {"ar": "الحالة", "en": "Status"}, "sort": 5}},
+        {"name": "status", "type": "string", "default": "draft", "rules": {"choices": ["draft", "published", "archived"]}, "meta": {"interface": "select", "options": {"choice_labels": {"draft": {"ar": "مسودة", "en": "Draft"}, "published": {"ar": "منشور", "en": "Published"}, "archived": {"ar": "مؤرشف", "en": "Archived"}}}, "labels": {"ar": "الحالة", "en": "Status"}, "sort": 5}},
         {
           "name": "category",
           "type": "big_integer",
@@ -44,7 +44,7 @@
       "icon": "shopping-cart",
       "fields": [
         {"name": "customer_id", "type": "big_integer", "nullable": true, "meta": {"interface": "input", "labels": {"ar": "العميل", "en": "Customer"}, "sort": 1}},
-        {"name": "status", "type": "string", "default": "pending", "rules": {"choices": ["pending", "paid", "shipped", "cancelled"]}, "meta": {"interface": "select", "labels": {"ar": "الحالة", "en": "Status"}, "sort": 2}},
+        {"name": "status", "type": "string", "default": "pending", "rules": {"choices": ["pending", "paid", "shipped", "cancelled"]}, "meta": {"interface": "select", "options": {"choice_labels": {"pending": {"ar": "بانتظار الدفع", "en": "Pending"}, "paid": {"ar": "مدفوع", "en": "Paid"}, "shipped": {"ar": "تم الشحن", "en": "Shipped"}, "cancelled": {"ar": "ملغى", "en": "Cancelled"}}}, "labels": {"ar": "الحالة", "en": "Status"}, "sort": 2}},
         {"name": "phone", "type": "string", "nullable": true, "meta": {"interface": "input", "labels": {"ar": "الجوال", "en": "Phone"}, "sort": 3}},
         {"name": "notes", "type": "text", "nullable": true, "meta": {"interface": "textarea", "labels": {"ar": "ملاحظات", "en": "Notes"}, "sort": 4}}
       ]

@@ -150,7 +150,7 @@ export function SignInAppsPage() {
                   <Badge>{c.confidential ? t('sign_in_apps.kind_confidential') : t('sign_in_apps.kind_public')}</Badge>
                   {c.trusted && <Badge>{t('sign_in_apps.kind_trusted')}</Badge>}
                 </div>
-                <div dir="ltr" className="mt-1 font-mono text-xs text-muted-foreground">{c.client_id}</div>
+                <div dir="ltr" className="text-flow mt-1 font-mono text-xs text-muted-foreground">{c.client_id}</div>
                 <ul dir="ltr" className="mt-1 text-xs text-muted-foreground">{c.redirect_uris.map((u) => <li key={u} className="truncate font-mono">{u}</li>)}</ul>
               </div>
               <Button variant="ghost" size="sm" disabled={remove.isPending}

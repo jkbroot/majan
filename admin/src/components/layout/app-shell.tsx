@@ -11,6 +11,7 @@ import { extensionLabel, extensionRef, extensionsOfKind, useExtensions } from '@
 import { NotificationBell } from '@/features/notifications/notification-bell'
 import { useApplyUiTexts } from '@/features/settings/ui-texts'
 import { cn } from '@/lib/cn'
+import { collectionLabel, useCollections } from '@/lib/schema'
 import { useRealtime } from '@/lib/realtime'
 import { useServerInfo } from '@/lib/server-info'
 import { ariaKeys } from '@/lib/shortcuts'
@@ -221,6 +222,13 @@ function HeaderBar({ module, navOpen, hasNav, onToggleNav }: { module: Module; n
   // On a plugin module the title is the module's label.
   const { data: extensions } = useExtensions()
   const ext = moduleAt(extensions, pathname)
+  // Under content and the data model the first part is a collection: show its name.
+  const { data: collections } = useCollections()
+  const named = (c: string, i: number) => {
+    if (NAMED[c]) return t(NAMED[c])
+    const col = i === 0 && (module.id === 'content' || module.id === 'model') ? collections?.find((x) => x.name === c) : undefined
+    return col ? collectionLabel(col, locale) : undefined
+  }
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-1 border-b bg-background px-3">
@@ -239,9 +247,9 @@ function HeaderBar({ module, navOpen, hasNav, onToggleNav }: { module: Module; n
           <li key={i} className="flex min-w-0 items-center gap-1.5">
             <span className="text-muted-foreground/50" aria-hidden>/</span>
             {i < crumbs.length - 1 ? (
-              <Link to={`${module.to}/${crumbs.slice(0, i + 1).join('/')}`} dir="auto" className="truncate font-mono text-xs text-muted-foreground hover:text-foreground">{c}</Link>
+              <Link to={`${module.to}/${crumbs.slice(0, i + 1).join('/')}`} dir="auto" className={cn('truncate text-xs text-muted-foreground hover:text-foreground', !named(c, i) && 'font-mono')}>{named(c, i) ?? c}</Link>
             ) : (
-              <span dir="auto" className={cn('truncate text-xs font-medium', !NAMED[c] && 'font-mono')}>{NAMED[c] ? t(NAMED[c]) : c}</span>
+              <span dir="auto" className={cn('truncate text-xs font-medium', !named(c, i) && 'font-mono')}>{named(c, i) ?? c}</span>
             )}
           </li>
         ))}

@@ -287,13 +287,14 @@ export function ItemPage() {
     return <ItemFlowsSheet collection={name} id={id} open onClose={close} docked={docked} />
   }
 
+  const title = isNew ? t('content.new_item') : itemName(collection, values).title
   return (
     <>
       <PageHeader
-        title={isNew ? t('content.new_item') : itemName(collection, values).title}
+        title={title}
         description={isNew ? undefined : (
           <span className="flex flex-wrap items-center gap-3">
-            <span className="tabular-nums">#{id}</span>
+            {title !== `#${id}` && !title.startsWith(`#${id} `) && <span className="tabular-nums">#{id}</span>}
             <PresenceAvatars viewers={viewers} />
           </span>
         )}

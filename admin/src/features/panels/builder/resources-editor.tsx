@@ -50,7 +50,7 @@ export function ResourcesEditor({ def, all, onChange }: { def: PanelDef; all: Co
               <Grip />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{pick(x.label, locale, c ? collectionLabel(c, locale) : x.collection)}</span>
-                <span className="block truncate font-mono text-[11px] text-muted-foreground" dir="ltr">{x.collection}</span>
+                <span className="text-flow block truncate font-mono text-[11px] text-muted-foreground" dir="ltr">{x.collection}</span>
               </span>
               <RemoveButton label={t('panels.delete')} onClick={() => onChange({ ...def, resources: def.resources.filter((y) => y.key !== x.key) })} />
             </div>

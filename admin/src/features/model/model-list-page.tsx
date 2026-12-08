@@ -44,7 +44,7 @@ export function ModelListPage() {
                     </div>
                   </div>
                   <p className="mt-4 font-semibold">{collectionLabel(c, locale)}</p>
-                  <p className="mt-0.5 font-mono text-xs text-muted-foreground" dir="ltr">{c.name}</p>
+                  <p className="text-flow mt-0.5 font-mono text-xs text-muted-foreground" dir="ltr">{c.name}</p>
                   <div className="mt-3 flex flex-wrap gap-1">
                     {c.fields.slice(0, 6).map((f) => (
                       <Badge key={f.name} className="gap-1">

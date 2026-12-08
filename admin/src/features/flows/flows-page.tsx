@@ -51,7 +51,7 @@ export function FlowsPage() {
                   </div>
                 </div>
                 <p className="mt-4 font-semibold">{flow.name}</p>
-                <p dir="ltr" className="text-start font-mono text-xs text-muted-foreground">{flow.id} · v{flow.version}</p>
+                <p dir="ltr" className="text-flow font-mono text-xs text-muted-foreground">{flow.id} · v{flow.version}</p>
                 <p className="mt-3 text-xs text-muted-foreground">
                   {t('flows.steps_count', { count: Object.keys(flow.nodes).length })}
                   {last_run && <> · <Badge tone={STATUS_TONE[last_run.status]}>{t(`flows.status.${last_run.status}`)}</Badge></>}
@@ -225,7 +225,7 @@ export function NewWebhookDialog({ onClose }: { onClose: () => void }) {
               ))}
             </div>
           </fieldset>
-          {!!name.trim() && <p dir="ltr" className="text-start font-mono text-xs text-muted-foreground">{key}</p>}
+          {!!name.trim() && <p dir="ltr" className="text-flow font-mono text-xs text-muted-foreground">{key}</p>}
         </div>
       )}
     </Dialog>

@@ -189,9 +189,9 @@ function FileDetails({ file, onClose, onChange }: { file: FileItem | null; onClo
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
           <dt className="text-muted-foreground">{t('files.visibility')}</dt>
           <dd><Badge tone={file.visibility === 'public' ? 'success' : 'neutral'}>{t(`files.${file.visibility}`)}</Badge></dd>
-          <dt className="text-muted-foreground">{t('files.type')}</dt><dd dir="ltr" className="text-start font-mono text-xs">{file.content_type}</dd>
-          <dt className="text-muted-foreground">{t('files.disk')}</dt><dd dir="ltr" className="text-start font-mono text-xs">{file.disk}</dd>
-          <dt className="text-muted-foreground">{t('files.folder')}</dt><dd dir="ltr" className="text-start font-mono text-xs">{file.folder || '/'}</dd>
+          <dt className="text-muted-foreground">{t('files.type')}</dt><dd dir="ltr" className="text-flow font-mono text-xs">{file.content_type}</dd>
+          <dt className="text-muted-foreground">{t('files.disk')}</dt><dd dir="ltr" className="text-flow font-mono text-xs">{file.disk}</dd>
+          <dt className="text-muted-foreground">{t('files.folder')}</dt><dd dir="ltr" className="text-flow font-mono text-xs">{file.folder || '/'}</dd>
         </dl>
         <FormRow label={t('files.url')} hint={file.visibility === 'private' ? t('files.signed_hint') : undefined}>
           <div className="flex gap-2">

@@ -470,7 +470,7 @@ export function MailSection({ data, draft, set, defaults, dirty }: SectionProps)
         </FormRow>
       </div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
-        <dt className="text-muted-foreground">{t('settings.mailer')}</dt><dd dir="ltr" className="text-start font-mono text-xs">{data.fixed.mailer}</dd>
+        <dt className="text-muted-foreground">{t('settings.mailer')}</dt><dd dir="ltr" className="text-flow font-mono text-xs">{data.fixed.mailer}</dd>
       </dl>
       <div className="flex flex-wrap items-center gap-2 border-t pt-4">
         <Button variant="outline" disabled={test.isPending || dirty} onClick={() => test.mutate()}>{t('settings.send_test')}</Button>

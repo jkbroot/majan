@@ -652,12 +652,12 @@ function NamingPreview({ owner, field, fk, onReset }: { owner: string; field: Fi
           </button>
         )}
       </div>
-      <p dir="ltr" className="font-mono text-primary">{method}</p>
+      <p dir="ltr" className="text-flow font-mono text-primary">{method}</p>
       <dl className="mt-2 space-y-1">
         {rows.map(([k, v]) => (
           <div key={k} className="flex gap-3">
             <dt className="w-28 shrink-0 text-muted-foreground">{k}</dt>
-            <dd dir="ltr" className="font-mono">{v}</dd>
+            <dd dir="ltr" className="text-flow font-mono">{v}</dd>
           </div>
         ))}
       </dl>

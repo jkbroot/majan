@@ -69,7 +69,7 @@ function NavItem({ to, icon: Icon, label, hint, trailing, active, nested }: {
       <Icon className="size-4 shrink-0 opacity-70" />
       <span className="min-w-0 flex-1">
         <span className="block truncate">{label}</span>
-        {hint && <span dir="ltr" className="block truncate text-start font-mono text-[11px] text-muted-foreground">{hint}</span>}
+        {hint && <span dir="ltr" className="block truncate text-flow font-mono text-[11px] text-muted-foreground">{hint}</span>}
       </span>
       {trailing}
     </NavLink>

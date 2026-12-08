@@ -51,9 +51,14 @@ const list = ({ field, value, locale }: DisplayProps) =>
   Array.isArray(value) && value.length ? <Chips items={value.map((v) => choiceLabel(field, v, locale))} /> : <Dash />
 
 export const DISPLAYS: Record<InterfaceId, (p: DisplayProps) => ReactNode> = {
-  input: ({ field, value }) => {
+  input: ({ field, value, locale }) => {
     const o = optionsOf(field)
-    return <span dir="auto" className={cn(o.monospace === true && 'font-mono text-xs')}>{[o.prefix, String(value), o.suffix].filter((x) => typeof x === 'string' && x).join(' ')}</span>
+    const unit = !!(o.prefix || o.suffix)
+    // Numbers get grouping; a decimal with a unit (a price) always shows two places.
+    const text = typeof value === 'number' && !o.monospace
+      ? new Intl.NumberFormat(locale, field.type === 'decimal' && unit ? { minimumFractionDigits: 2, maximumFractionDigits: 6 } : { maximumFractionDigits: 6 }).format(value)
+      : String(value)
+    return <span dir="auto" className={cn(o.monospace === true && 'font-mono text-xs', typeof value === 'number' && 'tabular-nums')}>{[o.prefix, text, o.suffix].filter((x) => typeof x === 'string' && x).join(' ')}</span>
   },
   textarea: plain,
   markdown: ({ value }) => <span dir="auto">{markdownSummary(String(value))}</span>,

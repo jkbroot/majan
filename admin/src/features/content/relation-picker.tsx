@@ -81,7 +81,7 @@ function Options({ field, collection, selected, onPick, onClose }: {
             className={cn('flex cursor-pointer items-center gap-2 px-3 py-2 text-start text-sm', i === active && 'bg-muted')}>
             <Check className={cn('size-4 shrink-0 text-primary', !selected.includes(row.id) && 'invisible')} />
             <Label label={name(target, row, field)} />
-            <span className="text-xs text-muted-foreground tabular-nums">#{row.id}</span>
+            {name(target, row, field).title !== `#${row.id}` && <span className="text-xs text-muted-foreground tabular-nums">#{row.id}</span>}
           </li>
         ))}
         {data && !rows.length && <li className="px-3 py-6 text-center text-sm text-muted-foreground">{t('relations.no_matches')}</li>}

@@ -11,6 +11,15 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* Left-to-right text (keys, addresses, ids) that lines up with the page:
+   `text-start` on a dir="ltr" element would follow the element, not the page. */
+@utility text-flow {
+  text-align: left;
+  &:where([dir='rtl'] *) {
+    text-align: right;
+  }
+}
+
 /* Design tokens. Components only use these, never raw colors,
    so a theme is just a different set of values. */
 :root {

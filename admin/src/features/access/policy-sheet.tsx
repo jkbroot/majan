@@ -172,7 +172,7 @@ export function PolicySheet({ policy, data, onClose }: { policy: Policy | 'new' 
                     <td className="px-3 py-2">
                       <button type="button" onClick={() => toggleRow(c.name)} className="cursor-pointer text-start">
                         <span className="block font-medium">{collectionLabel(c, locale)}</span>
-                        <span dir="ltr" className="block font-mono text-[11px] text-muted-foreground">{c.name}</span>
+                        <span dir="ltr" className="text-flow block font-mono text-[11px] text-muted-foreground">{c.name}</span>
                       </button>
                     </td>
                     {ACTIONS.map((a) => {

@@ -80,7 +80,7 @@ export function MarketplaceTab({ market }: { market: UseQueryResult<Marketplace>
               <div className="flex items-start gap-2">
                 <div className="min-w-0 flex-1">
                   <p dir="auto" className="font-semibold break-words">{localized(p.name, lang, p.id)}</p>
-                  <p className="truncate font-mono text-xs text-muted-foreground" dir="ltr">{p.id} · v{p.latest}{p.author ? ` · ${p.author}` : ''}</p>
+                  <p className="text-flow truncate font-mono text-xs text-muted-foreground" dir="ltr">{p.id} · v{p.latest}{p.author ? ` · ${p.author}` : ''}</p>
                 </div>
                 {isUpdate(p) ? <Badge tone="primary">{t('market.update_available')}</Badge>
                   : p.installed ? <Badge tone="success">{t('market.installed')}</Badge> : null}

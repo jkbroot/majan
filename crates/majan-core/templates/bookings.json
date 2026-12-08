@@ -47,7 +47,7 @@
         {"name": "customer_name", "type": "string", "rules": {"min": 2, "max": 100}, "meta": {"interface": "input", "labels": {"ar": "اسم العميل", "en": "Customer name"}, "sort": 4}},
         {"name": "phone", "type": "string", "nullable": true, "meta": {"interface": "input", "labels": {"ar": "الجوال", "en": "Phone"}, "sort": 5}},
         {"name": "starts_at", "type": "date_time", "meta": {"interface": "datetime", "labels": {"ar": "الموعد", "en": "Starts at"}, "sort": 6}},
-        {"name": "status", "type": "string", "default": "requested", "rules": {"choices": ["requested", "confirmed", "done", "cancelled"]}, "meta": {"interface": "select", "labels": {"ar": "الحالة", "en": "Status"}, "sort": 7}},
+        {"name": "status", "type": "string", "default": "requested", "rules": {"choices": ["requested", "confirmed", "done", "cancelled"]}, "meta": {"interface": "select", "options": {"choice_labels": {"requested": {"ar": "مطلوب", "en": "Requested"}, "confirmed": {"ar": "مؤكد", "en": "Confirmed"}, "done": {"ar": "منجز", "en": "Done"}, "cancelled": {"ar": "ملغى", "en": "Cancelled"}}}, "labels": {"ar": "الحالة", "en": "Status"}, "sort": 7}},
         {"name": "notes", "type": "text", "nullable": true, "meta": {"interface": "textarea", "labels": {"ar": "ملاحظات", "en": "Notes"}, "sort": 8}}
       ]
     }

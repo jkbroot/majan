@@ -120,8 +120,9 @@ export function slugify(text: string, arabic: boolean): string {
 export function formatDate(value: string, locale: string, withTime: boolean, hijri: boolean): string {
   const d = new Date(withTime ? value : `${value}T00:00:00`)
   if (Number.isNaN(d.getTime())) return value
-  const cal = hijri ? '-u-ca-islamic-umalqura' : ''
-  return new Intl.DateTimeFormat(`${locale === 'ar' ? 'ar-SA' : 'en-GB'}${cal}`, {
+  // Arabic keeps Latin digits, like every other number in the panel.
+  const ext = [hijri && 'ca-islamic-umalqura', locale === 'ar' && 'nu-latn'].filter(Boolean).join('-')
+  return new Intl.DateTimeFormat(`${locale === 'ar' ? 'ar-SA' : 'en-GB'}${ext ? `-u-${ext}` : ''}`, {
     dateStyle: 'medium',
     ...(withTime ? { timeStyle: 'short' } : {}),
   }).format(d)

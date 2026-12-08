@@ -254,7 +254,7 @@ export function Widget({ def, vars, values, all, toolbar }: { def: WidgetDef; va
               {def.kind === 'bar' ? (
                 <BarChart data={points}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                  <XAxis dataKey="label" {...axis} reversed={rtl} />
+                  <XAxis dataKey="label" {...axis} reversed={rtl} minTickGap={24} />
                   <YAxis {...axis} width={44} orientation={rtl ? 'right' : 'left'} tickFormatter={(v) => number(Number(v))} />
                   <Tooltip cursor={{ fill: 'var(--muted)' }} formatter={(v) => number(Number(v))} />
                   <Bar dataKey="value" fill="var(--chart-1)" radius={[6, 6, 0, 0]} />
@@ -268,7 +268,7 @@ export function Widget({ def, vars, values, all, toolbar }: { def: WidgetDef; va
                     </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
-                  <XAxis dataKey="label" {...axis} reversed={rtl} />
+                  <XAxis dataKey="label" {...axis} reversed={rtl} minTickGap={24} />
                   <YAxis {...axis} width={44} orientation={rtl ? 'right' : 'left'} tickFormatter={(v) => number(Number(v))} />
                   <Tooltip formatter={(v) => number(Number(v))} />
                   <Area dataKey="value" stroke="var(--chart-1)" strokeWidth={2} fill={`url(#${gradient})`} dot={points.length <= 24 ? { r: 2.5, fill: 'var(--chart-1)' } : false} />

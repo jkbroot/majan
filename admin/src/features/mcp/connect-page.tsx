@@ -74,8 +74,8 @@ export function ConnectPage() {
 
             <div className="space-y-1 rounded-lg border p-3">
               <p className="text-xs text-muted-foreground">{t('mcp_connect.returns_to')}</p>
-              <p dir="ltr" className="break-all text-start font-mono text-sm font-medium">{c.redirect_host}</p>
-              {c.kind === 'metadata' && <p dir="ltr" className="break-all text-start font-mono text-xs text-muted-foreground">{c.client_id}</p>}
+              <p dir="ltr" className="break-all text-flow font-mono text-sm font-medium">{c.redirect_host}</p>
+              {c.kind === 'metadata' && <p dir="ltr" className="break-all text-flow font-mono text-xs text-muted-foreground">{c.client_id}</p>}
             </div>
 
             {c.loopback && (

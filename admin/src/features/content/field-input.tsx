@@ -41,7 +41,8 @@ export function FieldInput({ field, value, onChange, error, values, onFocus, not
   const title = (
     <span className="flex items-center gap-1.5">
       {fieldLabel(field, locale)}
-      {!field.nullable && field.type !== 'alias' && <span className="text-danger">*</span>}
+      {/* A switch always holds a value, so it is never marked required. */}
+      {!field.nullable && field.type !== 'alias' && field.type !== 'boolean' && <span className="text-danger">*</span>}
       {field.translations && <Languages className="size-3.5 text-muted-foreground" />}
     </span>
   )
@@ -211,7 +212,7 @@ function O2MList({ field, collection, back, owner, value }: { field: Field; coll
                   <span dir="auto" className="block truncate">{l.title}</span>
                   {l.detail.length > 0 && <span dir="auto" className="block truncate text-xs text-muted-foreground">{l.detail.join(' · ')}</span>}
                 </span>
-                <span className="text-xs text-muted-foreground tabular-nums">#{row.id}</span>
+                {l.title !== `#${row.id}` && <span className="text-xs text-muted-foreground tabular-nums">#{row.id}</span>}
                 {open(row)}
               </li>
             )

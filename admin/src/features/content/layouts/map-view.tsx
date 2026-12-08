@@ -303,7 +303,7 @@ export function MapView({ collection: c, all, locale, contentLocale, search, sor
               </div>
               <button type="button" aria-label={t('common.close')} onClick={() => setSelected(null)} className="cursor-pointer text-muted-foreground hover:text-foreground"><X className="size-4" /></button>
             </div>
-            <p className="mb-2 font-mono text-xs text-muted-foreground tabular-nums" dir="ltr">{chosen.lat.toFixed(5)}, {chosen.lng.toFixed(5)}</p>
+            <p className="text-flow mb-2 font-mono text-xs text-muted-foreground tabular-nums" dir="ltr">{chosen.lat.toFixed(5)}, {chosen.lng.toFixed(5)}</p>
             <Button size="sm" dir="auto" onClick={() => navigate(`/content/${c.name}/${chosen.row.id}`)}>{t('layouts.open_item')}</Button>
           </div>
         )}

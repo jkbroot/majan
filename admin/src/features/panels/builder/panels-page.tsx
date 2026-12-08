@@ -73,7 +73,7 @@ export function PanelsPage() {
               <div className="flex items-start justify-between gap-2">
                 <Link to={`/panels/${p.key}`} className="min-w-0">
                   <div className="truncate font-semibold hover:underline">{pick(p.title, locale, p.key)}</div>
-                  <div className="font-mono text-xs text-muted-foreground" dir="ltr">/app/{p.key}</div>
+                  <div className="text-flow font-mono text-xs text-muted-foreground" dir="ltr">/app/{p.key}</div>
                 </Link>
                 <RemoveButton label={t('panels.delete')} onClick={() => void ask(t('panels.delete_confirm'), { danger: true, action: t('common.delete') }).then((ok) => ok && remove.mutate(p.key))} />
               </div>

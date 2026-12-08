@@ -71,7 +71,7 @@ function PoliciesTab({ data }: { data: AccessData }) {
                 </div>
               </div>
               <p className="mt-4 font-semibold">{p.name}</p>
-              <p dir="ltr" className="text-start font-mono text-xs text-muted-foreground">{p.id}</p>
+              <p dir="ltr" className="text-flow font-mono text-xs text-muted-foreground">{p.id}</p>
               <p className="mt-3 text-xs text-muted-foreground">{t('access.rules_count', { count: p.rules.length })}</p>
               <div className="mt-2 flex flex-wrap gap-1">
                 {p.roles.map((r) => <Badge key={r.scope + r.name} className="gap-1">{r.scope === 'panel' ? <UserCog className="size-3" /> : <Users className="size-3" />}{r.name}</Badge>)}
@@ -137,7 +137,7 @@ function RolesTab({ data }: { data: AccessData }) {
               {data.roles[s].map((r) => (
                 <li key={r.name} className="flex items-start gap-3 px-4 py-3">
                   <div className="min-w-0 flex-1">
-                    <p dir="ltr" className="text-start font-mono text-sm font-medium">
+                    <p dir="ltr" className="text-flow font-mono text-sm font-medium">
                       {r.name}{r.parent && <span className="text-muted-foreground"> ← {r.parent}</span>}
                     </p>
                     <div className="mt-1 flex flex-wrap gap-1">

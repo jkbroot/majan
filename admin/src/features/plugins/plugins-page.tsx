@@ -101,7 +101,7 @@ export function PluginsPage() {
                 <Puzzle className="mt-0.5 size-5 shrink-0 text-primary" />
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{localized(x.plugin.name, lang, x.plugin.id)}</p>
-                  <p className="font-mono text-xs text-muted-foreground" dir="ltr">{x.plugin.id} · v{x.plugin.version}{x.plugin.author ? ` · ${x.plugin.author}` : ''}</p>
+                  <p className="text-flow font-mono text-xs text-muted-foreground" dir="ltr">{x.plugin.id} · v{x.plugin.version}{x.plugin.author ? ` · ${x.plugin.author}` : ''}</p>
                 </div>
                 <Switch checked={x.enabled} disabled={toggle.isPending} onChange={() => toggle.mutate(x)} />
               </div>

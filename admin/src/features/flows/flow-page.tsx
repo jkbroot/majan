@@ -170,7 +170,7 @@ export function FlowPage() {
       <div className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-b bg-background px-4 py-2">
         <div className="min-w-0">
           <h1 className="truncate text-base font-semibold leading-tight">{draft.name}</h1>
-          <p dir="ltr" className="truncate text-start font-mono text-[11px] text-muted-foreground">
+          <p dir="ltr" className="truncate text-flow font-mono text-[11px] text-muted-foreground">
             {draft.id} · v{draft.version}
             {dirty && <span className="ms-2 font-sans text-warning">● {t('flows.unsaved')}</span>}
           </p>

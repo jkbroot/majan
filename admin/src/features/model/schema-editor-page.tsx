@@ -154,7 +154,7 @@ function FieldList({ collection, locale, onEdit, onAdd }: { collection: Collecti
                   <span className="truncate font-medium">{fieldLabel(f, locale)}</span>
                   {!f.nullable && f.type !== 'alias' && <span className="text-danger" title={t('field.required')}>*</span>}
                 </span>
-                <span dir="ltr" className="block truncate font-mono text-xs text-muted-foreground">{f.name}</span>
+                <span dir="ltr" className="text-flow block truncate font-mono text-xs text-muted-foreground">{f.name}</span>
               </button>
               <div className="hidden flex-wrap items-center justify-end gap-1 md:flex">
                 <Badge>{t(`field.presets.${p.id}`)}</Badge>
@@ -225,9 +225,9 @@ function RelationsPanel({ collection, locale }: { collection: Collection; locale
       </Card>
       <Card className="p-4 text-xs leading-5 text-muted-foreground">
         <p className="mb-1 font-medium text-foreground">{t('model.api')}</p>
-        <p dir="ltr" className="font-mono">GET /api/v1/items/{collection.name}</p>
-        <p dir="ltr" className="font-mono">POST /api/v1/items/{collection.name}</p>
-        <p dir="ltr" className="font-mono">PATCH /api/v1/items/{collection.name}/:id</p>
+        <p dir="ltr" className="text-flow font-mono">GET /api/v1/items/{collection.name}</p>
+        <p dir="ltr" className="text-flow font-mono">POST /api/v1/items/{collection.name}</p>
+        <p dir="ltr" className="text-flow font-mono">PATCH /api/v1/items/{collection.name}/:id</p>
       </Card>
     </aside>
   )
@@ -356,7 +356,7 @@ function CollectionSettings({ collection, open, onClose }: { collection: Collect
         <div className="mt-6 rounded-lg border border-danger/30 p-4">
           <p className="text-sm font-medium text-danger">{t('model.delete')}</p>
           {referencedBy.length > 0 ? (
-            <p className="mt-1 text-xs text-muted-foreground" dir="ltr">{referencedBy.join(', ')}</p>
+            <p className="text-flow mt-1 text-xs text-muted-foreground" dir="ltr">{referencedBy.join(', ')}</p>
           ) : (
             <>
               <p className="mt-1 text-xs text-muted-foreground">{t('model.delete_confirm', { name: collection.name })}</p>

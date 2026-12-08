@@ -97,9 +97,9 @@ function UsersTab({ kind, ctx }: { kind: UserKind; ctx: Ctx }) {
                 <tr key={u.id} className="cursor-pointer hover:bg-muted/40" onClick={() => setEditing(u)}>
                   <td className="px-4 py-2.5">
                     <p className="font-medium">{u.name}{u.super_admin && <Badge tone="success" className="ms-2">{t('access.super_admin')}</Badge>}{u.totp_enabled && <Badge className="ms-1">2FA</Badge>}</p>
-                    <p dir="ltr" className="text-start text-xs text-muted-foreground">{u.email ?? u.phone}</p>
+                    <p dir="ltr" className="text-flow text-xs text-muted-foreground">{u.email ?? u.phone}</p>
                   </td>
-                  <td dir="ltr" className="px-4 py-2.5 text-start font-mono text-xs">{u.role}</td>
+                  <td dir="ltr" className="px-4 py-2.5 text-flow font-mono text-xs">{u.role}</td>
                   <td className="px-4 py-2.5">{u.policies.map((k) => <Badge key={k} className="me-1">{k}</Badge>)}</td>
                   <td className="px-4 py-2.5"><Badge tone={u.active ? 'success' : 'neutral'}>{u.active ? t('access.active') : t('access.inactive')}</Badge></td>
                   <td className="px-4 py-2.5 text-xs text-muted-foreground">{fmt.format(new Date(u.created_at))}</td>

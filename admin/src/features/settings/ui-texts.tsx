@@ -78,7 +78,7 @@ export function UiTextsSection() {
           <li key={key} className="grid gap-1.5 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:items-center sm:gap-3">
             <div className="min-w-0">
               <p dir={rtl ? 'rtl' : 'ltr'} className="truncate text-sm" title={text}>{text}</p>
-              <p dir="ltr" className="truncate text-start font-mono text-[11px] text-muted-foreground">{key}</p>
+              <p dir="ltr" className="truncate text-flow font-mono text-[11px] text-muted-foreground">{key}</p>
             </div>
             <div className="flex items-center gap-1.5">
               <Input className="h-8" dir={rtl ? 'rtl' : 'ltr'} value={own[key] ?? ''} placeholder={text} aria-label={key}

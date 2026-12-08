@@ -143,7 +143,7 @@ export function LogsPage() {
         ].map((x) => (
           <Card key={x.label} className="p-4" title={x.hint}>
             <div className="text-xs text-muted-foreground">{x.label}</div>
-            <div className="mt-1 text-2xl font-semibold tabular-nums" dir="ltr">{x.value}</div>
+            <div className="text-flow mt-1 text-2xl font-semibold tabular-nums" dir="ltr">{x.value}</div>
           </Card>
         ))}
       </div>
@@ -166,7 +166,7 @@ export function LogsPage() {
                 {summary.data.routes.map((r) => (
                   <tr key={`${r.method} ${r.route}`} className="hover:bg-muted/40">
                     <td className="px-4 py-2">
-                      <button type="button" className="text-start font-mono text-xs hover:underline" dir="ltr"
+                      <button type="button" className="text-flow font-mono text-xs hover:underline" dir="ltr"
                         onClick={() => { const next = { ...EMPTY, route: r.route }; setDraft(next); setFilters(next); setOffset(0) }}>
                         <span className="me-2 text-muted-foreground">{r.method}</span>{r.route}
                       </button>
@@ -236,7 +236,7 @@ export function LogsPage() {
                 {rows.map((r) => (
                   <tr key={r.id} title={r.request_id ?? undefined}>
                     <td className="whitespace-nowrap px-4 py-2 tabular-nums text-muted-foreground">{fmtTime.format(new Date(r.created_at))}</td>
-                    <td className="px-4 py-2 font-mono text-xs" dir="ltr"><span className="me-2 text-muted-foreground">{r.method}</span>{r.route}</td>
+                    <td className="text-flow px-4 py-2 font-mono text-xs" dir="ltr"><span className="me-2 text-muted-foreground">{r.method}</span>{r.route}</td>
                     <td className="px-4 py-2"><Badge className={cn('tabular-nums', statusTone(r.status))}>{r.status}</Badge></td>
                     <td className="px-4 py-2 text-end tabular-nums">{num.format(r.duration_ms)} {t('logs.ms')}</td>
                     <td className="px-4 py-2">
@@ -245,7 +245,7 @@ export function LogsPage() {
                         {r.actor}
                       </button>
                     </td>
-                    <td className="px-4 py-2 font-mono text-xs text-muted-foreground" dir="ltr">{r.ip}</td>
+                    <td className="text-flow px-4 py-2 font-mono text-xs text-muted-foreground" dir="ltr">{r.ip}</td>
                   </tr>
                 ))}
               </tbody>
