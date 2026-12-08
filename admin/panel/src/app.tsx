@@ -6,6 +6,7 @@ import { createBrowserRouter, Link, Navigate, RouterProvider, useSearchParams } 
 
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { AskHost } from '@/components/ui/confirm'
 import { EmptyState, ErrorNote, Skeleton } from '@/components/ui/misc'
 import { pick } from '@/features/panels/types'
 import { api } from '@/lib/api'
@@ -112,5 +113,10 @@ export function App() {
     if (window.location.pathname.startsWith('/app/auth/callback')) return <RouterProvider router={callbackRouter} />
     return <LoginPage />
   }
-  return <RouterProvider router={router} />
+  return (
+    <>
+      <RouterProvider router={router} />
+      <AskHost />
+    </>
+  )
 }

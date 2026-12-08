@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { ErrorNote, Skeleton } from '@/components/ui/misc'
 import { Sheet } from '@/components/ui/sheet'
 import { api, ApiError } from '@/lib/api'
@@ -77,7 +78,7 @@ export function DeletedSheet({ collection: c, open, onClose }: { collection: Col
               </p>
             </div>
             <Button size="sm" variant="outline" disabled={restore.isPending}
-              onClick={() => confirm(t('deleted.confirm')) && restore.mutate(r.id)}>
+              onClick={() => void ask(t('deleted.confirm'), { action: t('deleted.restore') }).then((ok) => ok && restore.mutate(r.id))}>
               <ArchiveRestore />{t('deleted.restore')}
             </Button>
           </li>

@@ -4,6 +4,7 @@ import { PlugZap, Unplug } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Card, CardBody, CardHeader } from '@/components/ui/card'
 import { Badge } from '@/components/ui/misc'
 import { api } from '@/lib/api'
@@ -53,7 +54,7 @@ export function McpConnectionsCard() {
                 <span className="ms-auto text-xs text-muted-foreground">
                   {c.last_used_at ? t('endpoints.last_used', { date: fmt.format(new Date(c.last_used_at)) }) : t('endpoints.never_used')}
                 </span>
-                <Button variant="ghost" size="sm" disabled={drop.isPending} onClick={() => confirm(t('mcp_connect.disconnect_confirm', { name: c.client_name })) && drop.mutate(c.id)}>
+                <Button variant="ghost" size="sm" disabled={drop.isPending} onClick={() => void ask(t('mcp_connect.disconnect_confirm', { name: c.client_name }), { danger: true }).then((ok) => ok && drop.mutate(c.id))}>
                   <Unplug />{t('mcp_connect.disconnect')}
                 </Button>
               </li>

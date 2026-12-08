@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Card } from '@/components/ui/card'
 import { Dialog } from '@/components/ui/dialog'
 import { Checkbox, FormRow, Input, Select } from '@/components/ui/input'
@@ -111,7 +112,7 @@ function KeyList() {
                 {k.mcp && <Badge>{k.mcp_read_only ? t('endpoints.mcp_read_badge') : 'MCP'}</Badge>}
                 {k.expires_at && <Badge>{t('endpoints.expires', { date: fmt.format(new Date(k.expires_at)) })}</Badge>}
                 <span className="ms-auto text-xs text-muted-foreground">{k.last_used_at ? t('endpoints.last_used', { date: fmt.format(new Date(k.last_used_at)) }) : t('endpoints.never_used')}</span>
-                <Button variant="ghost" size="icon" aria-label={t('endpoints.revoke')} onClick={() => confirm(t('endpoints.revoke_confirm')) && revoke.mutate(k.id)}><Trash2 className="text-muted-foreground" /></Button>
+                <Button variant="ghost" size="icon" aria-label={t('endpoints.revoke')} onClick={() => void ask(t('endpoints.revoke_confirm'), { danger: true }).then((ok) => ok && revoke.mutate(k.id))}><Trash2 className="text-muted-foreground" /></Button>
               </li>
             ))}
           </ul>

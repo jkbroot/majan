@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Card } from '@/components/ui/card'
 import { FormRow, Select } from '@/components/ui/input'
 import { Badge, EmptyState, ErrorNote, PageHeader, Skeleton } from '@/components/ui/misc'
@@ -116,7 +117,7 @@ export function PluginsPage() {
                 <Button variant="outline" size="sm" disabled={!Object.keys(x.plugin.operations ?? {}).length} onClick={() => setOpen(x)}><Play />{t('plugins.try')}</Button>
                 <Button variant="ghost" size="sm" className="ms-auto text-danger hover:bg-danger/10" disabled={remove.isPending || x.used_by.length > 0}
                   title={x.used_by.length ? t('plugins.in_use') : undefined}
-                  onClick={() => confirm(t('plugins.remove_confirm', { name: x.plugin.id })) && remove.mutate(x.plugin.id)}>
+                  onClick={() => void ask(t('plugins.remove_confirm', { name: x.plugin.id }), { danger: true, action: t('common.delete') }).then((ok) => ok && remove.mutate(x.plugin.id))}>
                   <Trash2 />{t('plugins.remove')}
                 </Button>
               </div>

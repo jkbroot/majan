@@ -8,6 +8,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Card } from '@/components/ui/card'
 import { Input, Select } from '@/components/ui/input'
 import { EmptyState, ErrorNote, Skeleton } from '@/components/ui/misc'
@@ -269,7 +270,7 @@ export function ResourceList({ resource: r, all, state, onState, onOpen, onCreat
           {anyQuick && <Button variant="ghost" size="sm" onClick={() => set({ f: undefined })}><X />{t('app_panel.clear_filters')}</Button>}
           <div className="ms-auto flex items-center gap-2">
             {selected.length > 0 && actions.delete && (
-              <Button variant="danger" size="sm" disabled={remove.isPending} onClick={() => confirm(t('app_panel.delete_many', { count: selected.length })) && remove.mutate(selected)}>
+              <Button variant="danger" size="sm" disabled={remove.isPending} onClick={() => void ask(t('app_panel.delete_many', { count: selected.length }), { danger: true, action: t('common.delete') }).then((ok) => ok && remove.mutate(selected))}>
                 <Trash2 />{t('app_panel.delete_selected', { count: selected.length })}
               </Button>
             )}

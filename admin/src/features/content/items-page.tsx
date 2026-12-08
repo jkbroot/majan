@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Kbd } from '@/components/ui/kbd'
@@ -194,7 +195,7 @@ function CollectionPage({ collection: c, bookmark, missing, onDiscard, locale }:
                 <Button variant="ghost" size="icon" aria-label={t('bookmarks.rename')} title={t('bookmarks.rename')} onClick={() => setSaving('rename')}><Pencil /></Button>
                 <Button
                   variant="ghost" size="icon" aria-label={t('bookmarks.delete')} title={t('bookmarks.delete')}
-                  onClick={() => confirm(t('bookmarks.delete_confirm', { name: bookmark.name })) && remove.mutate(bookmark.id, { onSuccess: () => navigate(`/content/${c.name}`) })}
+                  onClick={() => void ask(t('bookmarks.delete_confirm', { name: bookmark.name }), { danger: true, action: t('common.delete') }).then((ok) => ok && remove.mutate(bookmark.id, { onSuccess: () => navigate(`/content/${c.name}`) }))}
                 ><Trash2 /></Button>
               </>
             )}

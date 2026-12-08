@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Card, CardBody, CardHeader } from '@/components/ui/card'
 import { FormRow, Input } from '@/components/ui/input'
 import { Badge, ErrorNote, PageHeader } from '@/components/ui/misc'
@@ -87,7 +88,7 @@ export function AccountPage() {
               <FormRow label={t('account.code_to_disable')}>
                 <Input dir="ltr" inputMode="numeric" className="w-40 font-mono tracking-[0.3em]" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />
               </FormRow>
-              <Button variant="outline" disabled={code.length !== 6 || disable.isPending} onClick={() => confirm(t('account.disable_confirm')) && disable.mutate()}>
+              <Button variant="outline" disabled={code.length !== 6 || disable.isPending} onClick={() => void ask(t('account.disable_confirm'), { danger: true }).then((ok) => ok && disable.mutate())}>
                 <ShieldOff />{t('account.disable')}
               </Button>
             </div>

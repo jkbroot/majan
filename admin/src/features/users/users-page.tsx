@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Card } from '@/components/ui/card'
 import { Dialog } from '@/components/ui/dialog'
 import { Checkbox, FormRow, Input, Select } from '@/components/ui/input'
@@ -212,7 +213,7 @@ function UserSheet({ kind, user, ctx, onClose }: { kind: UserKind; user: UserRow
       footer={
         <>
           {!self && (
-            <Button variant="ghost" className="me-auto text-danger hover:bg-danger/10" onClick={() => confirm(t('access.delete_user_confirm')) && remove.mutate()}>
+            <Button variant="ghost" className="me-auto text-danger hover:bg-danger/10" onClick={() => void ask(t('access.delete_user_confirm'), { danger: true, action: t('common.delete') }).then((ok) => ok && remove.mutate())}>
               <Trash2 />{t('access.delete')}
             </Button>
           )}
@@ -246,7 +247,7 @@ function UserSheet({ kind, user, ctx, onClose }: { kind: UserKind; user: UserRow
         {kind === 'panel' && user.totp_enabled && !self && (
           <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
             <span className="text-sm">{t('access.two_factor_on')}</span>
-            <Button variant="outline" size="sm" onClick={() => confirm(t('access.reset_2fa_confirm')) && save.mutate({ ...draft, reset_two_factor: true } as UserRow)}>{t('access.reset_2fa')}</Button>
+            <Button variant="outline" size="sm" onClick={() => void ask(t('access.reset_2fa_confirm'), { danger: true, action: t('access.reset_2fa') }).then((ok) => ok && save.mutate({ ...draft, reset_two_factor: true } as UserRow))}>{t('access.reset_2fa')}</Button>
           </div>
         )}
         <FormRow label={<span className="flex items-center gap-1.5"><KeyRound className="size-3.5" />{t('access.reset_password')}</span>} hint={t('access.reset_password_hint')}>
@@ -261,7 +262,7 @@ function UserSheet({ kind, user, ctx, onClose }: { kind: UserKind; user: UserRow
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" size="sm" disabled={exportData.isPending} onClick={() => exportData.mutate()}><Download />{t('access.export_data')}</Button>
               <Button variant="outline" size="sm" className="text-danger hover:bg-danger/10" disabled={forget.isPending}
-                onClick={() => confirm(t('access.forget_confirm', { name: user.name })) && forget.mutate()}><UserX />{t('access.forget')}</Button>
+                onClick={() => void ask(t('access.forget_confirm', { name: user.name }), { danger: true, action: t('access.forget') }).then((ok) => ok && forget.mutate())}><UserX />{t('access.forget')}</Button>
             </div>
           </div>
         )}

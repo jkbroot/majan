@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { ErrorNote, Skeleton } from '@/components/ui/misc'
 import { Sheet } from '@/components/ui/sheet'
 import { api, ApiError } from '@/lib/api'
@@ -34,8 +35,8 @@ export function ItemFlowsSheet({ collection, id, open, onClose, docked }: {
     mutationFn: (key: string) => api.post(`/admin/items/${collection}/${id}/flows/${key}`),
     onSuccess: (_, key) => setStarted((s) => [...s, key]),
   })
-  const onRun = (f: ItemFlow) => {
-    if (f.confirm && !confirm(t('item_flows.confirm', { name: f.name }))) return
+  const onRun = async (f: ItemFlow) => {
+    if (f.confirm && !(await ask(t('item_flows.confirm', { name: f.name })))) return
     run.mutate(f.key)
   }
   const rows = flows.data ?? []

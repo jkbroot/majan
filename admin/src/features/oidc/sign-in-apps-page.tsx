@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Card } from '@/components/ui/card'
 import { Dialog } from '@/components/ui/dialog'
 import { FormRow, Input } from '@/components/ui/input'
@@ -153,7 +154,7 @@ export function SignInAppsPage() {
                 <ul dir="ltr" className="mt-1 text-xs text-muted-foreground">{c.redirect_uris.map((u) => <li key={u} className="truncate font-mono">{u}</li>)}</ul>
               </div>
               <Button variant="ghost" size="sm" disabled={remove.isPending}
-                onClick={() => confirm(t('sign_in_apps.delete_confirm', { name: c.name })) && remove.mutate(c)}>
+                onClick={() => void ask(t('sign_in_apps.delete_confirm', { name: c.name }), { danger: true, action: t('common.delete') }).then((ok) => ok && remove.mutate(c))}>
                 <Trash2 />{t('sign_in_apps.delete')}
               </Button>
             </div>

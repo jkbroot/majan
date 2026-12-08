@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask, askText } from '@/components/ui/confirm'
 import { Checkbox, FormRow, Input, Select } from '@/components/ui/input'
 import { Badge, ErrorNote } from '@/components/ui/misc'
 import { Sheet } from '@/components/ui/sheet'
@@ -200,7 +201,7 @@ export function FieldSheet({ collection, preset, field, onClose, onChangeType }:
       footer={
         <>
           {editing && (
-            <Button variant="ghost" className="me-auto text-danger hover:bg-danger/10" onClick={() => confirm(t('field.delete_confirm', { name: field!.name })) && remove.mutate()}>
+            <Button variant="ghost" className="me-auto text-danger hover:bg-danger/10" onClick={() => void ask(t('field.delete_confirm', { name: field!.name }), { danger: true, action: t('common.delete') }).then((ok) => ok && remove.mutate())}>
               <Trash2 />{t('field.delete')}
             </Button>
           )}
@@ -298,8 +299,8 @@ export function FieldSheet({ collection, preset, field, onClose, onChangeType }:
               {editing && draft.relation?.kind !== 'm2m' && (
                 <Button
                   variant="outline"
-                  onClick={() => {
-                    const to = prompt(t('field.rename_prompt'), draft.name)
+                  onClick={async () => {
+                    const to = await askText(t('field.rename_prompt'), { initial: draft.name, action: t('field.rename'), ltr: true })
                     if (to && to !== draft.name && IDENT_RE.test(to)) rename.mutate(to)
                   }}
                 >

@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Dialog } from '@/components/ui/dialog'
 import { FormRow, Select } from '@/components/ui/input'
 import { api, ApiError } from '@/lib/api'
@@ -57,7 +58,7 @@ export function BulkBar({ collection: c, keys, onClear }: { collection: Collecti
       <span className="text-sm font-medium tabular-nums">{t('bulk.selected', { count: keys.length })}</span>
       <Button size="sm" variant="outline" onClick={() => setEditing(true)}><Pencil />{t('bulk.edit')}</Button>
       <Button size="sm" variant="outline" disabled={remove.isPending}
-        onClick={() => confirm(t('bulk.delete_confirm', { count: keys.length })) && remove.mutate()}>
+        onClick={() => void ask(t('bulk.delete_confirm', { count: keys.length }), { danger: true, action: t('common.delete') }).then((ok) => ok && remove.mutate())}>
         <Trash2 />{t('bulk.delete')}
       </Button>
       {remove.error && <span role="alert" className="text-xs text-danger">{errorText(remove.error)}</span>}

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask, askText } from '@/components/ui/confirm'
 import { Checkbox, FormRow, Input, Select } from '@/components/ui/input'
 import { Badge, ErrorNote } from '@/components/ui/misc'
 import { Sheet } from '@/components/ui/sheet'
@@ -64,7 +65,7 @@ export function EndpointSheet({ endpoint, isNew, onClose, onSaved }: { endpoint:
       }
       footer={
         <>
-          {!isNew && <Button variant="ghost" className="me-auto text-danger hover:bg-danger/10" onClick={() => confirm(t('endpoints.delete_confirm')) && remove.mutate()}><Trash2 />{t('access.delete')}</Button>}
+          {!isNew && <Button variant="ghost" className="me-auto text-danger hover:bg-danger/10" onClick={() => void ask(t('endpoints.delete_confirm'), { danger: true, action: t('common.delete') }).then((ok) => ok && remove.mutate())}><Trash2 />{t('access.delete')}</Button>}
           <Button variant="outline" onClick={onClose}>{t('model.cancel')}</Button>
           <Button disabled={!valid || save.isPending} onClick={() => save.mutate(draft)}>{t('model.save')}</Button>
         </>
@@ -160,8 +161,8 @@ export function EndpointSheet({ endpoint, isNew, onClose, onSaved }: { endpoint:
                 onChange={(e) => setInput(name, { one_of: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })} />
             </div>
           ))}
-          <Button variant="outline" onClick={() => {
-            const n = prompt(t('endpoints.input_name'))?.toLowerCase().replace(/[^a-z0-9_]/g, '_')
+          <Button variant="outline" onClick={async () => {
+            const n = (await askText(t('endpoints.input_name'), { action: t('endpoints.add_input'), ltr: true }))?.toLowerCase().replace(/[^a-z0-9_]/g, '_')
             if (n && IDENT_RE.test(n) && !draft.input[n]) setInput(n, { type: 'string', required: params.includes(n) })
           }}><Plus />{t('endpoints.add_input')}</Button>
         </div>

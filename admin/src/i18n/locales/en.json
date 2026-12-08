@@ -223,7 +223,12 @@
     "close": "Close",
     "save": "Save",
     "cancel": "Cancel",
-    "super_admin_only": "Only super admins can open this page."
+    "super_admin_only": "Only super admins can open this page.",
+    "confirm_title": "Confirm action",
+    "confirm": "Confirm",
+    "delete": "Delete",
+    "ok": "OK",
+    "notice": "Notice"
   },
   "model": {
     "types": "Download types",

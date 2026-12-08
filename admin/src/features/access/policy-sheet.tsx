@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Dialog } from '@/components/ui/dialog'
 import { Checkbox, FormRow, Input, Select, Textarea } from '@/components/ui/input'
 import { Badge, ErrorNote } from '@/components/ui/misc'
@@ -101,7 +102,7 @@ export function PolicySheet({ policy, data, onClose }: { policy: Policy | 'new' 
       footer={
         <>
           {!isNew && draft.id !== 'administrator' && (
-            <Button variant="ghost" className="me-auto text-danger hover:bg-danger/10" onClick={() => confirm(t('access.delete_policy_confirm')) && remove.mutate()}>
+            <Button variant="ghost" className="me-auto text-danger hover:bg-danger/10" onClick={() => void ask(t('access.delete_policy_confirm'), { danger: true, action: t('common.delete') }).then((ok) => ok && remove.mutate())}>
               <Trash2 />{t('access.delete')}
             </Button>
           )}

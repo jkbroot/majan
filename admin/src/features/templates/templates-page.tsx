@@ -4,6 +4,7 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Card } from '@/components/ui/card'
 import { Badge, EmptyState, ErrorNote, PageHeader, Skeleton } from '@/components/ui/misc'
 import { Sheet } from '@/components/ui/sheet'
@@ -162,7 +163,7 @@ function PreviewSheet({ source, onClose }: { source: Source | null; onClose: () 
     <Sheet open={Boolean(source)} onClose={close} title={source?.title ?? ''} description={t('templates.preview_hint')}
       footer={
         apply.isSuccess ? <Button onClick={close}>{t('common.close')}</Button> : (
-          <Button disabled={!p || blocked || apply.isPending} onClick={() => confirm(t('templates.apply_confirm')) && apply.mutate()}>
+          <Button disabled={!p || blocked || apply.isPending} onClick={() => void ask(t('templates.apply_confirm'), { action: t('templates.apply') }).then((ok) => ok && apply.mutate())}>
             {apply.isPending ? t('templates.applying') : t('templates.apply')}
           </Button>
         )

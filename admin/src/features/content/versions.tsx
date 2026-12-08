@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask, askText } from '@/components/ui/confirm'
 import { Dialog } from '@/components/ui/dialog'
 import { FormRow, Input, Select } from '@/components/ui/input'
 import { api, ApiError } from '@/lib/api'
@@ -59,9 +60,9 @@ export function VersionSwitcher({ collection, id, current, onPick }: {
       onPick(r.data.key)
     },
   })
-  const pick = (v: string) => {
+  const pick = async (v: string) => {
     if (v !== '+') return onPick(v || null)
-    const name = prompt(t('versions.new_name'), t('versions.default_name'))?.trim()
+    const name = await askText(t('versions.new_name'), { initial: t('versions.default_name') })
     if (name) create.mutate(name)
   }
   return (
@@ -130,10 +131,10 @@ export function VersionStrip({ collection, id, version, dirty, onDone }: {
         ) : (
           <Button size="sm" variant="outline" disabled={dirty} onClick={() => setScheduling(true)}><CalendarClock />{t('versions.schedule')}</Button>
         )}
-        <Button size="sm" disabled={dirty || promote.isPending} onClick={() => confirm(t('versions.publish_confirm', { name: version.name })) && promote.mutate()}>
+        <Button size="sm" disabled={dirty || promote.isPending} onClick={() => void ask(t('versions.publish_confirm', { name: version.name }), { action: t('versions.publish') }).then((ok) => ok && promote.mutate())}>
           <Send />{t('versions.publish')}
         </Button>
-        <Button size="sm" variant="ghost" aria-label={t('versions.delete')} onClick={() => confirm(t('versions.delete_confirm', { name: version.name })) && remove.mutate()}>
+        <Button size="sm" variant="ghost" aria-label={t('versions.delete')} onClick={() => void ask(t('versions.delete_confirm', { name: version.name }), { danger: true, action: t('common.delete') }).then((ok) => ok && remove.mutate())}>
           <Trash2 />
         </Button>
       </div>

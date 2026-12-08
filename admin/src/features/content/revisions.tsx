@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Sheet } from '@/components/ui/sheet'
 import { Badge, ErrorNote, Skeleton } from '@/components/ui/misc'
 import { api, ApiError } from '@/lib/api'
@@ -147,9 +148,8 @@ export function RevisionsSheet({ collection, id, open, onClose, dirty, docked }:
     : restore.error ? String(restore.error) : null
   const Arrow = i18n.dir() === 'rtl' ? ArrowLeft : ArrowRight
 
-  const onRestore = (rev: Revision) => {
-    const ask = dirty ? t('history.confirm_dirty') : t('history.confirm')
-    if (confirm(ask)) restore.mutate(rev.id)
+  const onRestore = async (rev: Revision) => {
+    if (await ask(dirty ? t('history.confirm_dirty') : t('history.confirm'))) restore.mutate(rev.id)
   }
 
   return (

@@ -4,6 +4,7 @@ import { type DragEvent, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { FormRow, Input } from '@/components/ui/input'
 import { Badge, EmptyState, ErrorNote, PageHeader, Skeleton } from '@/components/ui/misc'
 import { Sheet } from '@/components/ui/sheet'
@@ -155,7 +156,7 @@ function FileDetails({ file, onClose, onChange }: { file: FileItem | null; onClo
       description={<span className="tabular-nums">#{file.id} · <span dir="ltr">{formatBytes(file.size, i18n.resolvedLanguage)}</span></span>}
       footer={
         <>
-          <Button variant="ghost" className="me-auto text-danger hover:bg-danger/10" onClick={() => confirm(t('files.delete_confirm')) && remove.mutate()}>
+          <Button variant="ghost" className="me-auto text-danger hover:bg-danger/10" onClick={() => void ask(t('files.delete_confirm'), { danger: true, action: t('common.delete') }).then((ok) => ok && remove.mutate())}>
             <Trash2 />{t('files.delete')}
           </Button>
           <Button variant="outline" onClick={onClose}>{t('common.close')}</Button>
@@ -170,7 +171,7 @@ function FileDetails({ file, onClose, onChange }: { file: FileItem | null; onClo
           <div className="overflow-hidden rounded-lg border"><div className="aspect-video"><FileThumb file={file} size={1200} fit="contain" className="object-contain" /></div></div>
         )}
         <div className="flex flex-wrap gap-2">
-          <input ref={picker} type="file" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f && confirm(t('files.replace_confirm'))) replace.mutate(f); e.target.value = '' }} />
+          <input ref={picker} type="file" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void ask(t('files.replace_confirm')).then((ok) => ok && replace.mutate(f)); e.target.value = '' }} />
           <Button variant="outline" size="sm" disabled={replace.isPending} onClick={() => picker.current?.click()}>
             <Replace />{replace.isPending ? t('files.uploading') : t('files.replace')}
           </Button>

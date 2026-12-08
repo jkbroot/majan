@@ -2,6 +2,7 @@ import { lazy, Suspense } from 'react'
 import { createBrowserRouter, Navigate, Outlet, RouterProvider } from 'react-router'
 
 import { AppShell } from '@/components/layout/app-shell'
+import { AskHost } from '@/components/ui/confirm'
 import { LoginPage } from '@/features/auth/login-page'
 import { ContentHome } from '@/features/content/content-home'
 import { ItemPage } from '@/features/content/item-page'
@@ -94,5 +95,10 @@ function Panel() {
   const { admin, loading } = useAuth()
   if (loading) return <div className="grid min-h-dvh place-items-center text-sm text-muted-foreground">…</div>
   if (!admin) return <LoginPage />
-  return <RouterProvider router={router} />
+  return (
+    <>
+      <RouterProvider router={router} />
+      <AskHost />
+    </>
+  )
 }

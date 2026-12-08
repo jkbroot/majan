@@ -5,6 +5,7 @@ import { KeyRound, Link2, Unlink } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Card, CardBody, CardHeader } from '@/components/ui/card'
 import { ErrorNote } from '@/components/ui/misc'
 import { api, ApiError } from '@/lib/api'
@@ -90,7 +91,7 @@ export function IdentitiesCard() {
                 <span className="font-medium">{name(i.provider)}</span>
                 {i.email && <span dir="ltr" className="text-muted-foreground">{i.email}</span>}
                 <span className="ms-auto text-xs text-muted-foreground">{i.last_used_at ? t('endpoints.last_used', { date: fmt.format(new Date(i.last_used_at)) }) : t('endpoints.never_used')}</span>
-                <Button variant="ghost" size="sm" disabled={unlink.isPending} onClick={() => confirm(t('account.sso_unlink_confirm', { name: name(i.provider) })) && unlink.mutate(i.id)}><Unlink />{t('account.sso_unlink')}</Button>
+                <Button variant="ghost" size="sm" disabled={unlink.isPending} onClick={() => void ask(t('account.sso_unlink_confirm', { name: name(i.provider) }), { danger: true }).then((ok) => ok && unlink.mutate(i.id))}><Unlink />{t('account.sso_unlink')}</Button>
               </li>
             ))}
           </ul>

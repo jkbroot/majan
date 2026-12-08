@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Card } from '@/components/ui/card'
 import { TranslateButton } from '@/features/assistant/assistant'
 import { ErrorNote, PageHeader, Skeleton } from '@/components/ui/misc'
@@ -315,7 +316,7 @@ export function ItemPage() {
               </Button>
             )}
             {!isNew && !versionKey && (
-              <Button variant="outline" onClick={() => confirm(t('content.delete_confirm')) && remove.mutate()}>
+              <Button variant="outline" onClick={() => void ask(t('content.delete_confirm'), { danger: true, action: t('common.delete') }).then((ok) => ok && remove.mutate())}>
                 <Trash2 />{t('content.delete')}
               </Button>
             )}

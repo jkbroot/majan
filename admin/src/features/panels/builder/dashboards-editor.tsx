@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Card } from '@/components/ui/card'
 import { FormRow, Input, Select } from '@/components/ui/input'
 import { EmptyState } from '@/components/ui/misc'
@@ -80,7 +81,7 @@ function DashboardEditor({ def, d, all, onChange, onRemove, onRename }: {
         <div className="flex items-center gap-2">
           <Input dir="ltr" className="w-32 font-mono" defaultValue={d.key} aria-label={t('panels.key')}
             onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== d.key && onRename(freshKey(e.target.value.trim(), def.dashboards.map((x) => x.key)))} />
-          <RemoveButton label={t('panels.delete')} onClick={() => confirm(t('panels.delete_dashboard_confirm')) && onRemove()} />
+          <RemoveButton label={t('panels.delete')} onClick={() => void ask(t('panels.delete_dashboard_confirm'), { danger: true, action: t('common.delete') }).then((ok) => ok && onRemove())} />
         </div>
         <div className="sm:col-span-3"><RolesInput value={d.roles} onChange={(roles) => onChange({ ...d, roles })} /></div>
       </Card>

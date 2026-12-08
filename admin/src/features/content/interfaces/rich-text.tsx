@@ -13,6 +13,7 @@ import {
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { askText, tell } from '@/components/ui/confirm'
 import { Dialog } from '@/components/ui/dialog'
 import { cn } from '@/lib/cn'
 
@@ -78,12 +79,12 @@ export function RichTextEditor({ value, onChange, readonly, images = false, null
 
   if (!editor) return null
   const chain = () => editor.chain().focus()
-  const setLink = () => {
+  const setLink = async () => {
     const prev = (editor.getAttributes('link').href as string | undefined) ?? 'https://'
-    const href = prompt(t('iface.ui.rt_link_prompt'), prev)
+    const href = await askText(t('iface.ui.rt_link_prompt'), { initial: prev, allowEmpty: true, ltr: true })
     if (href === null) return
     if (!href.trim()) return chain().extendMarkRange('link').unsetLink().run()
-    if (!SAFE_LINK.test(href.trim())) return alert(t('iface.ui.rt_bad_link'))
+    if (!SAFE_LINK.test(href.trim())) return void tell(t('iface.ui.rt_bad_link'))
     chain().extendMarkRange('link').setLink({ href: href.trim() }).run()
   }
 
@@ -137,7 +138,7 @@ export function RichTextEditor({ value, onChange, readonly, images = false, null
               kind="image"
               onPick={(f) => {
                 setBrowsing(false)
-                if (f.visibility !== 'public') return alert(t('iface.ui.rt_private_image'))
+                if (f.visibility !== 'public') return void tell(t('iface.ui.rt_private_image'))
                 chain().setImage({ src: f.url, alt: f.original_name.replace(/\.[^.]+$/, '') }).run()
               }}
             />

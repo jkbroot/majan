@@ -7,6 +7,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Checkbox, FormRow, Input, Select } from '@/components/ui/input'
 import { Badge, ErrorNote } from '@/components/ui/misc'
 import { Sheet } from '@/components/ui/sheet'
@@ -141,7 +142,7 @@ export function ShareSheet({ collection, id, open, onClose, docked }: { collecti
                 </div>
                 {!s.revoked_at && (
                   <Button variant="ghost" size="icon" aria-label={t('share.revoke')} title={t('share.revoke')}
-                    disabled={revoke.isPending} onClick={() => confirm(t('share.revoke_confirm')) && revoke.mutate(s.id)}>
+                    disabled={revoke.isPending} onClick={() => void ask(t('share.revoke_confirm'), { danger: true, action: t('share.revoke') }).then((ok) => ok && revoke.mutate(s.id))}>
                     <Trash2 />
                   </Button>
                 )}

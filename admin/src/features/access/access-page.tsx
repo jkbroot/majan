@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Card } from '@/components/ui/card'
 import { FormRow, Input, Select } from '@/components/ui/input'
 import { Badge, EmptyState, ErrorNote, PageHeader, Skeleton } from '@/components/ui/misc'
@@ -144,7 +145,7 @@ function RolesTab({ data }: { data: AccessData }) {
                     </div>
                   </div>
                   {!((s === 'panel' && r.name === 'admin') || (s === 'app' && r.name === 'public')) && (
-                    <Button variant="ghost" size="icon" aria-label={t('access.delete')} onClick={() => confirm(t('access.delete_role_confirm')) && remove.mutate({ scope: s, name: r.name })}>
+                    <Button variant="ghost" size="icon" aria-label={t('access.delete')} onClick={() => void ask(t('access.delete_role_confirm'), { danger: true, action: t('common.delete') }).then((ok) => ok && remove.mutate({ scope: s, name: r.name }))}>
                       <Trash2 className="text-muted-foreground" />
                     </Button>
                   )}

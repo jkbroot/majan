@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Card } from '@/components/ui/card'
 import { ErrorNote, Skeleton } from '@/components/ui/misc'
 import { FieldInput } from '@/features/content/field-input'
@@ -150,7 +151,7 @@ export function ResourceForm({ resource: r, all, id, onDone, onCreated, onBack, 
         </div>
         {!preview && <div className="flex flex-wrap items-center gap-2">
           {!isNew && actions.delete && (
-            <Button variant="outline" disabled={remove.isPending} onClick={() => confirm(t('app_panel.delete_confirm')) && remove.mutate()}>
+            <Button variant="outline" disabled={remove.isPending} onClick={() => void ask(t('app_panel.delete_confirm'), { danger: true, action: t('common.delete') }).then((ok) => ok && remove.mutate())}>
               <Trash2 />{t('app_panel.delete')}
             </Button>
           )}

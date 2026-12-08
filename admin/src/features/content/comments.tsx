@@ -6,6 +6,7 @@ import { type KeyboardEvent, useCallback, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Textarea } from '@/components/ui/input'
 import { ErrorNote, Skeleton } from '@/components/ui/misc'
 import { Sheet } from '@/components/ui/sheet'
@@ -212,7 +213,7 @@ function CommentRow({ c, me, moderator, collection, id, onChanged }: {
             </Button>
           )}
           <Button variant="ghost" size="icon" className="size-7 text-danger" aria-label={t('comments.delete')} title={t('comments.delete')}
-            disabled={remove.isPending} onClick={() => confirm(t('comments.delete_confirm')) && remove.mutate()}>
+            disabled={remove.isPending} onClick={() => void ask(t('comments.delete_confirm'), { danger: true, action: t('common.delete') }).then((ok) => ok && remove.mutate())}>
             <Trash2 />
           </Button>
         </div>

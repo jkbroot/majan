@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Badge } from '@/components/ui/misc'
 import { cn } from '@/lib/cn'
 
@@ -98,7 +99,7 @@ export function SchemaDiffView({ diff, applying, onApply, text, children }: {
                 <Button
                   variant={destructive.length ? 'danger' : 'primary'}
                   disabled={applying}
-                  onClick={() => (!destructive.length || confirm(t('sync.confirm_delete', { count: destructive.length }))) && onApply()}
+                  onClick={async () => (!destructive.length || await ask(t('sync.confirm_delete', { count: destructive.length }), { danger: true })) && onApply()}
                 >
                   <ArrowRightLeft />{applying ? t(k.applying) : t(k.apply, { count: pending.length })}
                 </Button>

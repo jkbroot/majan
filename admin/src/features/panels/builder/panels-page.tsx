@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { Button } from '@/components/ui/button'
+import { ask } from '@/components/ui/confirm'
 import { Card } from '@/components/ui/card'
 import { Dialog } from '@/components/ui/dialog'
 import { FormRow, Input, Textarea } from '@/components/ui/input'
@@ -74,7 +75,7 @@ export function PanelsPage() {
                   <div className="truncate font-semibold hover:underline">{pick(p.title, locale, p.key)}</div>
                   <div className="font-mono text-xs text-muted-foreground" dir="ltr">/app/{p.key}</div>
                 </Link>
-                <RemoveButton label={t('panels.delete')} onClick={() => confirm(t('panels.delete_confirm')) && remove.mutate(p.key)} />
+                <RemoveButton label={t('panels.delete')} onClick={() => void ask(t('panels.delete_confirm'), { danger: true, action: t('common.delete') }).then((ok) => ok && remove.mutate(p.key))} />
               </div>
               <div className="flex flex-wrap gap-1.5 text-xs">
                 <Badge>{t('panels.resources_count', { count: p.resources })}</Badge>
