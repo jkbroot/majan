@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { GitFork, Lock, PencilLine, RotateCcw, Sparkles, Trash2 } from 'lucide-react'
+import { ArrowLeftRight, GitFork, Lock, PencilLine, RotateCcw, Settings2, Sparkles, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -18,7 +18,7 @@ import { collectionLabel, type FieldPreset, FILES, IDENT_RE, isFileField, preset
 import type { Collection, Field, FieldType, OnDelete, Relation } from '@/lib/types'
 
 import { FieldFormSettings } from './form-settings'
-import { filledChoices, InterfaceSettings, interfaceDefaults } from './interface-settings'
+import { CHOICE_IFACES, ChoicesEditor, filledChoices, InterfaceSettings, interfaceDefaults } from './interface-settings'
 import { backRefs, type RelationNames, suggestNames } from './relation-names'
 
 type Tab = 'basic' | 'display' | 'validation' | 'relation'
@@ -50,11 +50,13 @@ function blankBase(preset: FieldPreset): Field {
 }
 
 /** Create a field (when `preset` is given) or edit an existing one (`field`). */
-export function FieldSheet({ collection, preset, field, onClose }: {
+export function FieldSheet({ collection, preset, field, onClose, onChangeType }: {
   collection: Collection
   preset?: FieldPreset | null
   field?: Field | null
   onClose: () => void
+  /** Back to the type picker, for a new field. */
+  onChangeType?: () => void
 }) {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? 'ar'
@@ -71,15 +73,25 @@ export function FieldSheet({ collection, preset, field, onClose }: {
   // o2m with no foreign key on the target yet: create one (`fk`) on save.
   const [fk, setFk] = useState('')
   const [createFk, setCreateFk] = useState(true)
+  // A new field starts with the few settings most fields need; the tabs hold the rest.
+  const [quick, setQuick] = useState(true)
 
   useEffect(() => {
     if (field) setDraft(structuredClone(field))
     else if (preset) setDraft(blankField(preset))
     setTab('basic')
+    setQuick(!field)
     setTouched(new Set())
     setFk('')
     setCreateFk(true)
   }, [field, preset])
+
+  // The sheet focuses its close button when it opens; a new field starts at its name.
+  useEffect(() => {
+    if (!preset) return
+    const id = window.setTimeout(() => document.getElementById('field-quick-label')?.focus(), 60)
+    return () => window.clearTimeout(id)
+  }, [preset])
 
   const refresh = () => qc.invalidateQueries({ queryKey: ['collections'] })
   const base = `/admin/collections/${collection.name}/fields`
@@ -152,6 +164,13 @@ export function FieldSheet({ collection, preset, field, onClose }: {
     if ('collection' in patch) keep.delete('field')
     setDraft(suggest({ ...draft, relation: { ...draft.relation!, ...patch } as Relation }, keep))
   }
+  /** Names in both languages; the English one proposes the key until the key is typed. */
+  const setLabel = (lang: 'ar' | 'en', v: string) => {
+    const labels = { ...draft.meta?.labels, [lang]: v }
+    const patch: Partial<Field> = { meta: { ...draft.meta, labels } }
+    if (lang === 'en' && !editing && !touched.has('name') && !draft.relation) patch.name = keyFrom(v)
+    setDraft(suggest({ ...draft, ...patch }, touched))
+  }
   const resetNames = () => {
     setTouched(new Set())
     setDraft(suggest(draft, new Set()))
@@ -185,6 +204,10 @@ export function FieldSheet({ collection, preset, field, onClose }: {
               <Trash2 />{t('field.delete')}
             </Button>
           )}
+          {!editing && quick && onChangeType && (
+            <Button variant="ghost" className="me-auto" onClick={onChangeType}><ArrowLeftRight />{t('field.change_type')}</Button>
+          )}
+          {!editing && quick && <Button variant="outline" onClick={() => setQuick(false)}><Settings2 />{t('field.more_settings')}</Button>}
           <Button variant="outline" onClick={onClose}>{t('field.cancel')}</Button>
           <Button disabled={!nameValid || !relationValid || save.isPending} onClick={() => save.mutate(draft)}>
             {editing ? t('field.save') : t('field.create')}
@@ -193,6 +216,62 @@ export function FieldSheet({ collection, preset, field, onClose }: {
       }
     >
       {error && <div className="mb-4"><ErrorNote>{error instanceof ApiError ? error.message : String(error)}</ErrorNote></div>}
+      {!editing && quick && (
+        <div className="space-y-5">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormRow label={t('field.label_ar')}>
+              <Input id="field-quick-label" dir="rtl" value={draft.meta?.labels?.ar ?? ''} onChange={(e) => setLabel('ar', e.target.value)} />
+            </FormRow>
+            <FormRow label={t('field.label_en')}>
+              <Input dir="ltr" value={draft.meta?.labels?.en ?? ''} onChange={(e) => setLabel('en', e.target.value)} />
+            </FormRow>
+          </div>
+          {isRelation && !isFileField(draft) && (
+            <FormRow label={t('field.related_collection')}>
+              <Select value={draft.relation!.collection} onChange={(e) => setRelation({ collection: e.target.value })}>
+                <option value="">{t('field.pick_collection')}</option>
+                {all.filter((c) => !c.name.startsWith('majan_') && !c.source).map((c) => (
+                  <option key={c.name} value={c.name}>{collectionLabel(c, locale)}</option>
+                ))}
+              </Select>
+            </FormRow>
+          )}
+          <FormRow label={t('field.key')} hint={t('field.key_hint')}>
+            <Input dir="ltr" className="font-mono" value={draft.name} onChange={(e) => set({ name: ident(e.target.value) })} />
+            {nameTaken && <p className="mt-1 text-xs text-danger">{t('field.name_taken')}</p>}
+          </FormRow>
+          {CHOICE_IFACES.includes(draft.meta?.interface ?? '') && <ChoicesEditor field={draft} onChange={setDraft} />}
+          {!isAlias && (
+            <div className="space-y-4 rounded-lg border p-4">
+              <Switch checked={!draft.nullable} onChange={(v) => set({ nullable: !v })} label={t('field.required')} />
+              {textual && (
+                <Switch
+                  checked={!!draft.translations}
+                  onChange={(v) => set({ translations: v ? { required: draft.nullable ? [] : [defaultLocale] } : null })}
+                  label={t('field.translatable')}
+                />
+              )}
+            </div>
+          )}
+          {!draft.nullable && !isAlias && !isRelation && !draft.translations && draft.type !== 'json' && (
+            <FormRow label={t('field.default')} hint={t('field.default_required_hint')}>
+              {CHOICE_IFACES.includes(draft.meta?.interface ?? '') && filledChoices(draft).length > 0 ? (
+                <Select value={draft.default == null ? '' : String(draft.default)} onChange={(e) => set({ default: e.target.value || null })}>
+                  <option value="" />
+                  {filledChoices(draft).map((c) => <option key={String(c)} value={String(c)}>{String(c)}</option>)}
+                </Select>
+              ) : (
+                <DefaultInput type={draft.type} value={draft.default} onChange={(v) => set({ default: v })} />
+              )}
+            </FormRow>
+          )}
+          {isRelation && !isFileField(draft) && draft.relation!.collection && !namesValid && (
+            <ErrorNote>{t('field.names_invalid')}</ErrorNote>
+          )}
+        </div>
+      )}
+
+      {(editing || !quick) && (<>
       <Tabs<Tab>
         value={tab}
         onChange={setTab}
@@ -352,6 +431,7 @@ export function FieldSheet({ collection, preset, field, onClose }: {
           )}
         </div>
       )}
+      </>)}
     </Sheet>
   )
 }
@@ -374,6 +454,12 @@ function normalize(f: Field): Field {
 }
 
 const ident = (v: string) => v.toLowerCase().replace(/[^a-z0-9_]/g, '_')
+
+/** A field key from an English name: `Unit price` → `unit_price`. */
+const keyFrom = (label: string) => {
+  const k = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60)
+  return /^[0-9]/.test(k) ? `f_${k}` : k
+}
 
 /** o2m with no foreign key on the target yet: the m2o is created on save. */
 const needsFk = (f: Field, owner: string, all: Collection[]) =>

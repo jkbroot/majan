@@ -18,7 +18,7 @@ import { FieldListPicker } from './field-list-picker'
 import { INTERFACE_ICONS } from './interface-icons'
 import { displayChoices } from './presentation-editor'
 
-const CHOICE_IFACES = ['select', 'radio', 'buttons', 'checkboxes', 'tags']
+export const CHOICE_IFACES = ['select', 'radio', 'buttons', 'checkboxes', 'tags']
 const SUB_KINDS: SubKind[] = ['string', 'text', 'rich_text', 'number', 'boolean', 'date']
 
 /** Choices without the rows left empty in the table. */
@@ -242,7 +242,7 @@ function LabelsInput({ value, onChange }: { value: Labels | undefined; onChange:
 }
 
 /** Choice values (server rules) with their labels per locale (interface options), in one table. */
-function ChoicesEditor({ field, onChange }: { field: Field; onChange: (f: Field) => void }) {
+export function ChoicesEditor({ field, onChange }: { field: Field; onChange: (f: Field) => void }) {
   const { t } = useTranslation()
   const numeric = ['integer', 'big_integer', 'decimal'].includes(field.type)
   const choices = field.rules?.choices ?? []

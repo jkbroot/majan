@@ -79,6 +79,10 @@ export function SchemaEditorPage() {
           setPreset(null)
           setEditing(null)
         }}
+        onChangeType={() => {
+          setPreset(null)
+          setPicking(true)
+        }}
       />
       <CollectionSettings collection={collection} open={settings} onClose={() => setSettings(false)} />
     </>

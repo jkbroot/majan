@@ -264,7 +264,13 @@
     "junction_here": "Column for this collection",
     "junction_there": "Column for the related collection",
     "names_invalid": "Table and column names: lowercase letters, digits and _, and two different columns.",
-    "reset_names": "Restore suggested names"
+    "reset_names": "Restore suggested names",
+    "change_type": "Change type",
+    "more_settings": "More settings",
+    "related_collection": "Related collection",
+    "pick_collection": "Pick a collection…",
+    "search_types": "Search types…",
+    "default_required_hint": "The value for existing items, and the starting value for new ones."
   },
   "content": {
     "title": "Content",
