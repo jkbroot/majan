@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Archive, ArchiveRestore, Check, Eye, History, Link2, MessageSquare, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, Check, Eye, History, Link2, MessageSquare, Trash2, Zap } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
@@ -12,10 +12,12 @@ import { api, ApiError } from '@/lib/api'
 import { type ItemsEvent, useItemsChanged } from '@/lib/realtime'
 import { missingRequired } from '@/lib/form'
 import { displayRow, useCollection } from '@/lib/schema'
+import { cn } from '@/lib/cn'
 import { useContentLocale, useContentLocales, useServerInfo } from '@/lib/server-info'
 import type { Field, Row } from '@/lib/types'
 
 import { CommentsSheet, useComments } from './comments'
+import { ItemFlowsSheet, useItemFlows } from './item-flows'
 import { ItemForm } from './item-form'
 import { PresenceAvatars, usePresence } from './presence'
 import { PreviewPane } from './preview'
@@ -63,15 +65,19 @@ export function ItemPage() {
   }, { replace: true })
   const [values, setValues] = useState<Values>({})
   const [savedAt, setSavedAt] = useState<number | null>(null)
-  const [history, setHistory] = useState(false)
-  const [sharing, setSharing] = useState(false)
-  const commentsOpen = !isNew && params.get('comments') === '1'
-  const showComments = (open: boolean) => setParams((p) => {
-    if (open) p.set('comments', '1')
-    else p.delete('comments')
+  // The side panel open next to the form (`?panel=`); `comments=1` is the old link.
+  const panel: Panel | null = isNew ? null
+    : (PANELS as readonly string[]).includes(params.get('panel') ?? '') ? params.get('panel') as Panel
+      : params.get('comments') === '1' ? 'comments' : null
+  const showPanel = (next: Panel | null) => setParams((p) => {
+    p.delete('comments')
+    if (next) p.set('panel', next)
+    else p.delete('panel')
     return p
   }, { replace: true })
+  const wide = useWide()
   const comments = useComments(name, id, !isNew)
+  const itemFlows = useItemFlows(name, id, !isNew && !!collection)
   const canPreview = !isNew && !!collection?.meta?.preview_url
   const previewOpen = canPreview && params.get('preview') === '1'
   const showPreview = (open: boolean) => setParams((p) => {
@@ -192,6 +198,22 @@ export function ItemPage() {
   const error = save.error ?? remove.error ?? item.error ?? version.error
   const errorField = error instanceof ApiError ? /field `([a-z0-9_]+)`/.exec(error.message)?.[1] : undefined
 
+  const rail: { id: Panel; icon: typeof History; label: string; count?: number }[] = [
+    { id: 'comments', icon: MessageSquare, label: t('comments.title'), count: comments.data?.data.length },
+    { id: 'history', icon: History, label: t('history.title') },
+    ...(shareLinks ? [{ id: 'share' as const, icon: Link2, label: t('share.open') }] : []),
+    ...(itemFlows.data?.length ? [{ id: 'flows' as const, icon: Zap, label: t('item_flows.title'), count: itemFlows.data.length }] : []),
+  ]
+  // A plain function, not a component: a component defined here would remount
+  // (and lose what is typed in it) on every render.
+  const renderPanel = (p: Panel, docked?: boolean) => {
+    const close = () => showPanel(null)
+    if (p === 'comments') return <CommentsSheet collection={name} id={id} open onClose={close} docked={docked} />
+    if (p === 'history') return <RevisionsSheet collection={collection} id={id} open onClose={close} dirty={dirty} docked={docked} />
+    if (p === 'share') return <ShareSheet collection={collection} id={id} open onClose={close} docked={docked} />
+    return <ItemFlowsSheet collection={name} id={id} open onClose={close} docked={docked} />
+  }
+
   return (
     <>
       <PageHeader
@@ -206,25 +228,9 @@ export function ItemPage() {
           <>
             <TranslateButton collection={name} fields={fields} values={values} locales={contentLocales} onFill={(f, v) => setValues((prev) => ({ ...prev, [f]: v }))} />
             {versioned && <VersionSwitcher collection={name} id={id} current={versionKey} onPick={pickVersion} />}
-            {!isNew && (
-              <Button variant="outline" onClick={() => showComments(true)}>
-                <MessageSquare />{t('comments.title')}
-                {!!comments.data?.data.length && <span className="rounded-full bg-primary/15 px-1.5 text-xs tabular-nums text-primary">{comments.data.data.length}</span>}
-              </Button>
-            )}
             {canPreview && (
               <Button variant="outline" aria-pressed={previewOpen} onClick={() => showPreview(!previewOpen)}>
                 <Eye />{t('preview.open')}
-              </Button>
-            )}
-            {!isNew && shareLinks && (
-              <Button variant="outline" onClick={() => setSharing(true)}>
-                <Link2 />{t('share.open')}
-              </Button>
-            )}
-            {!isNew && (
-              <Button variant="outline" onClick={() => setHistory(true)}>
-                <History />{t('history.title')}
               </Button>
             )}
             {!isNew && !versionKey && collection.meta?.archive && (
@@ -272,7 +278,8 @@ export function ItemPage() {
           onMoved={() => void qc.invalidateQueries({ queryKey: ['item', name, id] })} />
       )}
       {error && <div className="mb-4"><ErrorNote>{error instanceof ApiError ? error.message : String(error)}</ErrorNote></div>}
-      <div className={previewOpen ? 'grid items-start gap-4 lg:grid-cols-2' : undefined}>
+      <div className="flex items-start gap-4">
+      <div className={cn('min-w-0 flex-1', previewOpen && 'grid items-start gap-4 lg:grid-cols-2')}>
       <Card className="p-6">
         <ItemForm
           collection={collection}
@@ -295,9 +302,46 @@ export function ItemPage() {
           onEdit={onPreviewEdit} onClose={() => showPreview(false)} />
       )}
       </div>
-      {!isNew && <CommentsSheet collection={name} id={id} open={commentsOpen} onClose={() => showComments(false)} />}
-      {!isNew && <ShareSheet collection={collection} id={id} open={sharing} onClose={() => setSharing(false)} />}
-      {!isNew && <RevisionsSheet collection={collection} id={id} open={history} onClose={() => setHistory(false)} dirty={dirty} />}
+      {!isNew && (
+        <div className="sticky top-0 flex max-h-[calc(100dvh-8rem)] shrink-0 items-stretch gap-2">
+          {wide && panel && (
+            <div className="flex w-[380px] overflow-hidden rounded-xl border [&>aside]:border-s-0">
+              {renderPanel(panel, true)}
+            </div>
+          )}
+          <nav aria-label={t('item_panel.label')} className="flex flex-col gap-1 rounded-xl border bg-card p-1">
+            {rail.map((b) => (
+              <button key={b.id} type="button" aria-pressed={panel === b.id} title={b.label} aria-label={b.label}
+                onClick={() => showPanel(panel === b.id ? null : b.id)}
+                className={cn('relative grid size-9 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring [&_svg]:size-4',
+                  panel === b.id && 'bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground')}>
+                <b.icon />
+                {!!b.count && (
+                  <span className="absolute -end-1 -top-1 min-w-4 rounded-full bg-primary px-1 text-[10px] leading-4 tabular-nums text-primary-foreground ring-2 ring-card">{b.count}</span>
+                )}
+              </button>
+            ))}
+          </nav>
+        </div>
+      )}
+      </div>
+      {!isNew && !wide && panel && renderPanel(panel)}
     </>
   )
+}
+
+const PANELS = ['comments', 'history', 'share', 'flows'] as const
+type Panel = (typeof PANELS)[number]
+
+/** True on screens wide enough to dock the side panel next to the form. */
+function useWide() {
+  const query = '(min-width: 1280px)'
+  const [wide, setWide] = useState(() => matchMedia(query).matches)
+  useEffect(() => {
+    const mq = matchMedia(query)
+    const on = () => setWide(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  return wide
 }

@@ -93,13 +93,14 @@ function Change({ collection, name, from, to, action, locale, arrow: Arrow }: {
 
 const text = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : String(v))
 
-export function RevisionsSheet({ collection, id, open, onClose, dirty }: {
+export function RevisionsSheet({ collection, id, open, onClose, dirty, docked }: {
   collection: Collection
   id: string
   open: boolean
   onClose: () => void
   /** The form has unsaved edits a restore would replace. */
   dirty: boolean
+  docked?: boolean
 }) {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage ?? 'ar'
@@ -155,6 +156,7 @@ export function RevisionsSheet({ collection, id, open, onClose, dirty }: {
     <Sheet
       open={open}
       onClose={onClose}
+      docked={docked}
       title={t('history.title')}
       description={list.data ? t('history.count', { count: list.data.pages[0]?.meta.total ?? 0 }) : undefined}
     >

@@ -32,7 +32,7 @@ const EXPIRY = [24, 24 * 7, 24 * 30, 0] as const
 /** The address a token opens; the token travels in the fragment. */
 export const shareUrl = (token: string) => `${window.location.origin}/share#${token}`
 
-export function ShareSheet({ collection, id, open, onClose }: { collection: Collection; id: string; open: boolean; onClose: () => void }) {
+export function ShareSheet({ collection, id, open, onClose, docked }: { collection: Collection; id: string; open: boolean; onClose: () => void; docked?: boolean }) {
   const { t, i18n } = useTranslation()
   const qc = useQueryClient()
   const key = ['shares', collection.name, id]
@@ -72,7 +72,7 @@ export function ShareSheet({ collection, id, open, onClose }: { collection: Coll
   }
 
   return (
-    <Sheet open={open} onClose={close} title={t('share.title')} description={t('share.hint')}>
+    <Sheet open={open} onClose={close} docked={docked} title={t('share.title')} description={t('share.hint')}>
       <div className="space-y-6">
         {made ? (
           <div className="space-y-2 rounded-lg border border-primary/40 bg-primary/5 p-3">

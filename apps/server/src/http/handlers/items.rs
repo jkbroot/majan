@@ -755,3 +755,58 @@ pub async fn app_workflow(
             .await?,
     ))
 }
+
+/// The active manual flows offered on items of `collection`.
+fn item_flow(rec: &crate::services::flows::FlowRecord, collection: &str) -> Option<Value> {
+    let flow = &rec.flow;
+    match &flow.trigger {
+        majan_core::flow::Trigger::Manual { collections, confirm }
+            if flow.active && collections.iter().any(|c| c == collection) =>
+        {
+            Some(json!({ "key": flow.id, "name": flow.name, "confirm": confirm }))
+        }
+        _ => None,
+    }
+}
+
+/// `GET /admin/items/{collection}/{id}/flows`: manual flows any admin who
+/// reads the item may run on it.
+pub async fn admin_item_flows(
+    Authenticated(who): Authenticated<Admin>,
+    engine: Inject<Engine>,
+    Params((collection, id)): Params<(String, i64)>,
+    request: Request,
+) -> laravel::Result<Json<Value>> {
+    service(&engine, admin_principal(&who), &request, None).readable_item(&collection, id).await?;
+    let flows = crate::services::flows::load_all(&engine).await?;
+    let data: Vec<Value> = flows.iter().filter_map(|r| item_flow(r, &collection)).collect();
+    Ok(Json(json!({ "data": data })))
+}
+
+/// `POST /admin/items/{collection}/{id}/flows/{key}`: runs a manual flow on
+/// the item as the caller.
+pub async fn admin_item_flow_run(
+    Authenticated(who): Authenticated<Admin>,
+    engine: Inject<Engine>,
+    Params((collection, id, key)): Params<(String, i64, String)>,
+    request: Request,
+) -> laravel::Result<(StatusCode, Json<Value>)> {
+    service(&engine, admin_principal(&who), &request, None).readable_item(&collection, id).await?;
+    let rec = crate::services::flows::load(&engine, &key).await?.or_abort(404)?;
+    item_flow(&rec, &collection).or_abort(404)?;
+    let trigger = json!({ "type": "manual", "collection": collection, "keys": [id], "user": who.id });
+    let run = crate::services::flows::start(&engine, rec.flow, trigger, admin_principal(&who), 0).await?;
+    use majan_core::ports::AuditLog;
+    let entry = majan_core::ports::AuditEntry {
+        actor: format!("admin:{}", who.id),
+        action: "flow_run".into(),
+        collection: "majan_flows".into(),
+        item: None,
+        ip: Some(request.ip().to_string()),
+        payload: Some(json!({ "key": key, "collection": collection, "item": id })),
+    };
+    if let Err(e) = engine.record(entry).await {
+        tracing::error!(error = %e, "audit log write failed");
+    }
+    Ok((StatusCode::ACCEPTED, Json(json!({ "data": { "run": run } }))))
+}

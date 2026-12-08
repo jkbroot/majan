@@ -244,6 +244,10 @@ pub fn routes(route: &mut Router) {
             .middleware(Throttle::per_minute(30).bucket("shares"));
         route.delete("/admin/shares/{id}", items::admin_share_revoke);
         route.get("/admin/items/{collection}/{id}/comments", items::admin_comments);
+        route.get("/admin/items/{collection}/{id}/flows", items::admin_item_flows);
+        route
+            .post("/admin/items/{collection}/{id}/flows/{key}", items::admin_item_flow_run)
+            .middleware(Throttle::per_minute(30).bucket("item_flows"));
         route
             .post("/admin/items/{collection}/{id}/comments", items::admin_comment_store)
             .middleware(Throttle::per_minute(30).bucket("comments"));

@@ -221,7 +221,7 @@ function CommentRow({ c, me, moderator, collection, id, onChanged }: {
   )
 }
 
-export function CommentsSheet({ collection, id, open, onClose }: { collection: string; id: string; open: boolean; onClose: () => void }) {
+export function CommentsSheet({ collection, id, open, onClose, docked }: { collection: string; id: string; open: boolean; onClose: () => void; docked?: boolean }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const list = useComments(collection, id, open)
@@ -229,7 +229,7 @@ export function CommentsSheet({ collection, id, open, onClose }: { collection: s
   const rows = list.data?.data ?? []
 
   return (
-    <Sheet open={open} onClose={onClose} title={t('comments.title')} description={t('comments.description')}
+    <Sheet open={open} onClose={onClose} docked={docked} title={t('comments.title')} description={t('comments.description')}
       footer={<Composer collection={collection} id={id} onSent={refresh} />}>
       {list.isLoading && <Skeleton className="h-24" />}
       {list.error && <ErrorNote>{list.error instanceof ApiError ? list.error.message : String(list.error)}</ErrorNote>}

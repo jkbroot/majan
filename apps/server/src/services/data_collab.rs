@@ -96,6 +96,12 @@ impl DataService<'_> {
     }
 
     /// `GET /admin/items/{c}/{id}/comments`
+    /// Checks that the caller is a panel admin who can read the item.
+    pub async fn readable_item(&self, name: &str, id: i64) -> laravel::Result<()> {
+        self.admin_id()?;
+        self.collab_target(name, id).await.map(|_| ())
+    }
+
     pub async fn comments(&self, name: &str, id: i64) -> laravel::Result<Value> {
         let me = self.admin_id()?;
         let ctx = self.collab_target(name, id).await?;
@@ -146,7 +152,7 @@ impl DataService<'_> {
                 kind: "mention",
                 title: Some(author),
                 message: format!("{name} #{id}"),
-                link: Some(format!("/content/{name}/{id}?comments=1")),
+                link: Some(format!("/content/{name}/{id}?panel=comments")),
                 data: json!({ "collection": name, "item": id, "comment": cid }),
             };
             if let Err(e) = super::super::notifications::send(self.engine, &notify, &n).await {

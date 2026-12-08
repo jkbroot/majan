@@ -2117,5 +2117,15 @@
     "none": "None",
     "access_note": "They act as the signed-in admin, so the admin's own permissions still apply on top.",
     "trust_warning": "Anything an extension can read may leave the browser, so install only extensions you trust."
+  },
+  "item_panel": {
+    "label": "Item panel"
+  },
+  "item_flows": {
+    "title": "Flows",
+    "run": "Run",
+    "started": "Started",
+    "empty": "No manual flows for this collection.",
+    "confirm": "Run “{{name}}” on this item?"
   }
 }
